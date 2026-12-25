@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<config>
+    <feature_switch>true</feature_switch>
+    <min_period>10</min_period>
+    <db_upload_prefer_wifi>true</db_upload_prefer_wifi>
+    <collector_config>
+        <collector enabled="true" type="CPU" />
+        <collector enabled="false" type="GPU" />
+        <collector enabled="false" type="DDR" />
+        <collector enabled="false" type="WIFI" />
+        <collector enabled="true" type="BATTERY" />
+        <collector enabled="false" type="THERMAL" />
+        <collector enabled="false" type="MODEM" />
+        <collector enabled="false" type="MODEMWAKEUP" />
+        <collector enabled="false" type="CAMERA" />
+        <collector enabled="true" type="ALARM" />
+        <collector enabled="false" type="DISPLAY" />
+        <collector enabled="true" type="WAKELOCK" />
+        <collector enabled="true" type="COMMON" />
+        <collector enabled="false" type="SUBSYSTEM" />
+        <collector enabled="true" type="STANDBY" />
+        <collector enabled="false" type="AUDIO" />
+        <collector enabled="false" type="SENSOR" />
+        <collector enabled="false" type="NFC" />
+        <collector enabled="false" type="VIBRATOR" />
+        <collector enabled="false" type="NPU" />
+        <collector enabled="false" type="GNSS" />
+        <collector enabled="false" type="BLUETOOTH" />
+        <collector enabled="true" type="EVENT" />
+        <collector enabled="true" type="UPLOAD" />
+        <collector enabled="false" type="TP" />
+        <collector enabled="false" type="DDR-VOTE" />
+        <collector enabled="false" type="DPM" />
+        <collector enabled="false" type="APPFROZEN" />
+        <collector enabled="false" type="APPUNFROZEN" />
+        <collector enabled="false" type="SCREEN" />
+    </collector_config>
+</config>

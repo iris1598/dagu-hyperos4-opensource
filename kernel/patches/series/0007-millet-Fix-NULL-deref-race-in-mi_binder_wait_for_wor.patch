@@ -1,0 +1,72 @@
+From 27ebda0d08f6ab3f3dddc7c2b553da978668913a Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sun, 20 Dec 2026 17:47:53 +0800
+Subject: [PATCH 07/14] millet: Fix NULL deref race in mi_binder_wait_for_work
+ under binder_inner_proc_lock
+
+---
+ drivers/android/millet_binder_gki.h | 44 +++++++++++++++--------------
+ 1 file changed, 23 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/android/millet_binder_gki.h b/drivers/android/millet_binder_gki.h
+index b121e7faf3..031c73474a 100644
+--- a/drivers/android/millet_binder_gki.h
++++ b/drivers/android/millet_binder_gki.h
+@@ -304,31 +304,33 @@ static void mi_binder_wait_for_work(bool do_proc_work,
+ 				    struct binder_thread *thread,
+ 				    struct binder_proc *proc)
+ {
+-	struct task_struct *dst;
+-	unsigned int flags;
+-	unsigned int code;
++	struct binder_transaction *t;
++	struct task_struct *dst = NULL;
++	unsigned int flags = 0;
++	unsigned int code = 0;
+ 
+-	if (!thread->transaction_stack)
++	if (!oem_binder_hook_set.oem_wait4_hook)
+ 		return;
+ 
+-	spin_lock(&thread->transaction_stack->lock);
+-	if (oem_binder_hook_set.oem_wait4_hook &&
+-	    !thread->is_dead &&
+-	    thread->transaction_stack &&
+-	    thread->transaction_stack->to_proc &&
+-	    thread->transaction_stack->to_proc->tsk) {
+-		dst = thread->transaction_stack->to_proc->tsk;
+-		flags = thread->transaction_stack->flags;
+-		code = thread->transaction_stack->code;
+-		get_task_struct(dst);
+-		spin_unlock(&thread->transaction_stack->lock);
+-	} else {
+-		spin_unlock(&thread->transaction_stack->lock);
+-		return;
++	binder_inner_proc_lock(proc);
++	t = thread->transaction_stack;
++	if (!thread->is_dead && t) {
++		spin_lock(&t->lock);
++		if (t->to_proc && t->to_proc->tsk) {
++			dst = t->to_proc->tsk;
++			flags = t->flags;
++			code = t->code;
++			get_task_struct(dst);
++		}
++		spin_unlock(&t->lock);
++	}
++	binder_inner_proc_unlock(proc);
++
++	if (dst) {
++		oem_binder_hook_set.oem_wait4_hook(dst, proc->tsk, thread->pid,
++						   flags & TF_ONE_WAY, code);
++		put_task_struct(dst);
+ 	}
+-	oem_binder_hook_set.oem_wait4_hook(dst, proc->tsk, thread->pid,
+-					   flags & TF_ONE_WAY, code);
+-	put_task_struct(dst);
+ }
+ 
+ static void mi_get_hhead_and_lock(struct hlist_head *hhead, struct mutex *lock)
+-- 
+2.47.3
+

@@ -1,0 +1,35 @@
+--- a/vendor_file_contexts
++++ b/vendor_file_contexts
+@@ -460,6 +460,7 @@
+ /vendor/lib(64)?/rfsa/adsp/libsnpe_dsp_v68_domains_v3_skel\.so    u:object_r:same_process_hal_file:s0
+ /vendor/lib(64)?/libmiocr\.so                       u:object_r:same_process_hal_file:s0
+ /vendor/lib(64)?/libcamlog\.so                      u:object_r:same_process_hal_file:s0
++/vendor/lib(64)?/libofflinelog\.so                  u:object_r:same_process_hal_file:s0
+ /vendor/lib(64)?/vendor\.qti\.hardware\.perf@2\.0\.so    u:object_r:same_process_hal_file:s0
+ /vendor/lib(64)?/vendor\.qti\.hardware\.perf@2\.1\.so    u:object_r:same_process_hal_file:s0
+ /vendor/lib(64)?/vendor\.qti\.hardware\.perf@2\.2\.so    u:object_r:same_process_hal_file:s0
+@@ -1068,3 +1069,24 @@
+ /sys/devices/platform/soc/3d00000\.qcom,kgsl-3d0/kgsl/kgsl-3d0/gpubusy u:object_r:vendor_sysfs_kgsl_gpubusy:s0
+ /vendor/bin/hw/android\.hardware\.biometrics\.fingerprint@2\.1-service\.fpc u:object_r:hal_fingerprint_default_exec:s0
+ /sys/devices/platform/soc/soc:qcom,svm_neuron_block/soc:qcom,svm_neuron_block:application/blk_name  u:object_r:vendor_sysfs_svm_neuron:s0
++
++# dagu -> sheng AIDL Bridge binaries
++/(vendor|system/vendor)/bin/hw/android\.hardware\.health-service\.bridge        u:object_r:hal_health_default_exec:s0
++/(vendor|system/vendor)/bin/hw/android\.hardware\.power-service\.bridge         u:object_r:hal_power_default_exec:s0
++/(vendor|system/vendor)/bin/hw/android\.hardware\.memtrack-service\.bridge      u:object_r:hal_memtrack_default_exec:s0
++/(vendor|system/vendor)/bin/hw/android\.hardware\.dumpstate-service\.bridge     u:object_r:hal_dumpstate_default_exec:s0
++/(vendor|system/vendor)/bin/hw/vendor\..*\.bridge                               u:object_r:dagu_aidl_bridge_exec:s0
++/vendor/bin/hw/android\.hardware\.boot-service\.bridge   u:object_r:hal_bootctl_default_exec:s0
++
++# DAGU_A17_DEV_CONTEXTS_V1 (Android 17 removed /dev/ion from plat_file_contexts)
++/dev/ion                                                                    u:object_r:ion_device:s0
++/sys/devices/platform/soc/1d84000\.ufshc/spm_lvl                            u:object_r:vendor_sysfs_scsi_host:s0
++/sys/devices/platform/soc/ae00000\.qcom,mdss_mdp/drm/card0/card0\-DP\-1/enabled       u:object_r:vendor_sysfs_graphics:s0
++/sys/devices/platform/soc/ae00000\.qcom,mdss_mdp/drm/card0/card0\-Virtual\-1/enabled  u:object_r:vendor_sysfs_graphics:s0
++/(vendor|system/vendor)/bin/hw/android\.hardware\.thermal-service\.bridge    u:object_r:hal_thermal_default_exec:s0
++/(odm|vendor/odm)/bin/set_dns.sh     u:object_r:mslgd_exec:s0
++/(odm|vendor/odm)/bin/clear-wpsdata.sh     u:object_r:mslgd_exec:s0
++/(odm|vendor/odm)/bin/clear-cajdata.sh     u:object_r:mslgd_exec:s0
++/(odm|vendor/odm)/bin/clear-caddata.sh     u:object_r:mslgd_exec:s0
++/data/vendor/rootfs(/.*)?     u:object_r:mslg_rootfs_file:s0
++/(vendor|system/vendor)/bin/hw/dolbycodec2                                      u:object_r:mediacodec_exec:s0

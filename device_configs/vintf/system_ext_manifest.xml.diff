@@ -1,0 +1,12 @@
+--- a/system_ext_manifest.xml
++++ b/system_ext_manifest.xml
+@@ -15,6 +15,9 @@
+         <fqname>@1.0::ITokenManager/default</fqname>
+     </hal>
+     <vendor-ndk>
++        <version>30</version>
++    </vendor-ndk>
++    <vendor-ndk>
+         <version>31</version>
+     </vendor-ndk>
+     <vendor-ndk>

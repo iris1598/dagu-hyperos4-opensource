@@ -1,0 +1,1184 @@
+From 9772ce74f1796874e45e033afb9853153a4b7b6f Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sun, 20 Dec 2026 18:42:10 +0800
+Subject: [PATCH 09/14] dagu: Restore Xiaomi HyperOS display/backlight sysfs
+ nodes (brightness_clone, disp_param, wp_info) and fix dualktz8866
+ registration
+
+---
+ .../vendor/xiaomi/dagu-a17-hyperos.config     |   4 +
+ drivers/gpu/drm/drm_internal_mi.h             |  23 ++
+ drivers/gpu/drm/drm_sysfs.c                   | 329 ++++++++++++++++
+ drivers/video/backlight/backlight.c           |  33 ++
+ drivers/video/backlight/dualktz8866.c         |   3 +-
+ techpack/display/msm/dsi/dsi_display.c        |  29 ++
+ techpack/display/msm/dsi/dsi_display.h        |   2 +
+ techpack/display/msm/dsi/dsi_display_mi.c     | 359 ++++++++++++++++++
+ techpack/display/msm/dsi/dsi_panel.c          |   2 +
+ techpack/display/msm/dsi/dsi_panel_mi.c       | 199 ++++++++++
+ techpack/display/msm/dsi/dsi_panel_mi.h       |   5 +
+ .../display/msm/sde/sde_color_processing.c    |   5 +-
+ 12 files changed, 988 insertions(+), 5 deletions(-)
+ create mode 100644 drivers/gpu/drm/drm_internal_mi.h
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 94973008e5..54666eae9f 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -79,3 +79,7 @@ CONFIG_CFI_CLANG=n
+ CONFIG_CFI_CLANG_SHADOW=n
+ CONFIG_SHADOW_CALL_STACK=n
+ CONFIG_DEBUG_INFO=n
++
++# Use only dualktz8866 on dagu (matches stock dagu_user_defconfig)
++# CONFIG_BACKLIGHT_KTZ8866 is not set
++CONFIG_BACKLIGHT_DUALKTZ8866=y
+diff --git a/drivers/gpu/drm/drm_internal_mi.h b/drivers/gpu/drm/drm_internal_mi.h
+new file mode 100644
+index 0000000000..d19bc0c22a
+--- /dev/null
++++ b/drivers/gpu/drm/drm_internal_mi.h
+@@ -0,0 +1,23 @@
++#ifndef _DRM_INTERFACE_MI_H_
++#define _DRM_INTERFACE_MI_H_
++
++int dsi_display_set_disp_param(struct drm_connector *connector, u32 param_type);
++int dsi_display_get_disp_param(struct drm_connector *connector, u32 *param_type);
++ssize_t dsi_display_write_mipi_reg(struct drm_connector *connector, char *buf);
++ssize_t dsi_display_read_mipi_reg(struct drm_connector *connector, char *buf);
++ssize_t dsi_display_read_oled_pmic_id(struct drm_connector *connector, char *buf);
++ssize_t dsi_display_read_panel_info(struct drm_connector *connector, char *buf);
++ssize_t dsi_display_read_wp_info(struct drm_connector *connector, char *buf);
++ssize_t dsi_display_read_dynamic_fps(struct drm_connector *connector, char *buf);
++int dsi_display_set_doze_brightness(struct drm_connector *connector, int doze_brightness);
++ssize_t dsi_display_get_doze_brightness(struct drm_connector *connector, char *buf);
++int dsi_display_read_gamma_param(struct drm_connector *connector);
++ssize_t dsi_display_print_gamma_param(struct drm_connector *connector, char *buf);
++int dsi_display_count_set(struct drm_connector *connector, const char *buf);
++ssize_t dsi_display_count_get(struct drm_connector *connector, char *buf);
++ssize_t dsi_display_fod_get(struct drm_connector *connector, char *buf);
++int dsi_display_set_thermal_hbm_disabled(struct drm_connector *connector, bool thermal_hbm_disabled);
++int dsi_display_get_thermal_hbm_disabled(struct drm_connector *connector, bool *thermal_hbm_disabled);
++ssize_t dsi_display_get_smart_fps_value(struct drm_connector *connector, char *buf);
++
++#endif /* _DRM_INTERFACE_MI_H_ */
+diff --git a/drivers/gpu/drm/drm_sysfs.c b/drivers/gpu/drm/drm_sysfs.c
+index 74857fafb0..3008e27f6a 100644
+--- a/drivers/gpu/drm/drm_sysfs.c
++++ b/drivers/gpu/drm/drm_sysfs.c
+@@ -19,6 +19,8 @@
+ #include <drm/drm_sysfs.h>
+ #include <drm/drmP.h>
+ #include "drm_internal.h"
++#include "drm_internal_mi.h"
++#include <drm/msm_drm_pp.h>
+ 
+ #define to_drm_minor(d) dev_get_drvdata(d)
+ #define to_drm_connector(d) dev_get_drvdata(d)
+@@ -227,16 +229,343 @@ static ssize_t modes_show(struct device *device,
+ 	return written;
+ }
+ 
++static ssize_t disp_param_store(struct device *device,
++			   struct device_attribute *attr,
++			   const char *buf, size_t count)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	char *input_copy, *input_dup = NULL;
++	u32 param;
++	int ret;
++
++	input_copy = kstrdup(buf, GFP_KERNEL);
++	if (!input_copy) {
++		DRM_ERROR("can not allocate memory\n");
++		ret = -ENOMEM;
++		goto exit;
++	}
++	input_dup = input_copy;
++	/* removes leading and trailing whitespace from input_copy */
++	input_copy = strim(input_copy);
++	ret = kstrtouint(input_copy, 16, &param);
++	if (ret) {
++		DRM_ERROR("input buffer conversion failed\n");
++		ret = -EAGAIN;
++		goto exit_free;
++	}
++
++	ret = dsi_display_set_disp_param(connector, param);
++
++exit_free:
++	kfree(input_dup);
++exit:
++	return ret ? ret : count;
++}
++
++static ssize_t disp_param_show(struct device *device,
++			   struct device_attribute *attr,
++			   char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	u32 param;
++
++	dsi_display_get_disp_param(connector, &param);
++
++	return snprintf(buf, PAGE_SIZE, "0x%08X\n", param);
++}
++
++static ssize_t mipi_reg_store(struct device *device,
++			   struct device_attribute *attr,
++			   const char *buf, size_t count)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	int ret;
++
++	ret = dsi_display_write_mipi_reg(connector, (char *)buf);
++
++	return ret ? ret : count;
++}
++
++static ssize_t mipi_reg_show(struct device *device,
++			   struct device_attribute *attr,
++			   char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	return dsi_display_read_mipi_reg(connector, buf);
++}
++
++static ssize_t oled_pmic_id_show(struct device *device,
++			   struct device_attribute *attr,
++			   char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	return dsi_display_read_oled_pmic_id(connector, buf);
++}
++
++static ssize_t panel_info_show(struct device *device,
++			   struct device_attribute *attr,
++			   char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	return dsi_display_read_panel_info(connector, buf);
++}
++
++static ssize_t wp_info_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(dev);
++	return dsi_display_read_wp_info(connector, buf);
++}
++
++static ssize_t dynamic_fps_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(dev);
++	return dsi_display_read_dynamic_fps(connector, buf);
++}
++
++static ssize_t doze_brightness_store(struct device *device,
++			   struct device_attribute *attr,
++			   const char *buf, size_t count)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	int doze_brightness;
++	int ret;
++
++	ret = kstrtoint(buf, 0, &doze_brightness);;
++	if (ret)
++		return ret;
++
++	ret = dsi_display_set_doze_brightness(connector, doze_brightness);
++
++	return ret ? ret : count;
++}
++
++static ssize_t doze_brightness_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(dev);
++	return dsi_display_get_doze_brightness(connector, buf);
++}
++
++static ssize_t gamma_test_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(dev);
++	int ret = 0;
++
++	ret = dsi_display_read_gamma_param(connector);
++	if (ret) {
++		pr_err("Failed to update panel id and gamma para!\n");
++	}
++
++	ret = dsi_display_print_gamma_param(connector, buf);
++	return ret;
++}
++
++static ssize_t disp_count_store(struct device *device,
++			   struct device_attribute *attr,
++			   const char *buf, size_t count)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	int ret;
++
++	ret = dsi_display_count_set(connector, buf);
++
++	return ret ? ret : count;
++}
++
++static ssize_t smart_fps_value_show(struct device *device,
++		struct device_attribute *attr, char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	return dsi_display_get_smart_fps_value(connector, buf);
++}
++
++static ssize_t disp_count_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(dev);
++	return dsi_display_count_get(connector, buf);
++}
++
++static ssize_t fod_ui_ready_show(struct device *device,
++			   struct device_attribute *attr,
++			   char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	return dsi_display_fod_get(connector, buf);
++}
++
++
++struct drm_msm_pcc color_transform_pcc_cfg = {
++	.r.c = 0, .r.r = 32768, .r.g = 0, .r.b = 0,
++	.g.c = 0, .g.r = 0, .g.g = 32768, .g.b = 0,
++	.b.c = 0, .b.r = 0, .b.g = 0, .b.b = 32768,};
++
++static ssize_t disp_pcc_store(struct device *device,
++			   struct device_attribute *attr,
++			   const char *buf, size_t count)
++{
++	int ret;
++	ssize_t result;
++
++	pr_info("[LCD] %s: begin\n", __func__);
++
++	result = sscanf(buf,
++		"pcc_cfg_r_c=%d\n"
++		"pcc_cfg_r_r=%d\n"
++		"pcc_cfg_r_g=%d\n"
++		"pcc_cfg_r_b=%d\n"
++		"pcc_cfg_g_c=%d\n"
++		"pcc_cfg_g_r=%d\n"
++		"pcc_cfg_g_g=%d\n"
++		"pcc_cfg_g_b=%d\n"
++		"pcc_cfg_b_c=%d\n"
++		"pcc_cfg_b_r=%d\n"
++		"pcc_cfg_b_g=%d\n"
++		"pcc_cfg_b_b=%d\n",
++		&color_transform_pcc_cfg.r.c,
++		&color_transform_pcc_cfg.r.r,
++		&color_transform_pcc_cfg.r.g,
++		&color_transform_pcc_cfg.r.b,
++		&color_transform_pcc_cfg.g.c,
++		&color_transform_pcc_cfg.g.r,
++		&color_transform_pcc_cfg.g.g,
++		&color_transform_pcc_cfg.g.b,
++		&color_transform_pcc_cfg.b.c,
++		&color_transform_pcc_cfg.b.r,
++		&color_transform_pcc_cfg.b.g,
++		&color_transform_pcc_cfg.b.b);
++
++	ret = 0;
++
++	return ret ? ret : count;
++}
++
++static ssize_t disp_pcc_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	int ret = -1;
++
++	if (buf == NULL) {
++		pr_err("disp_pcc_show is NULL!\n");
++		return -EINVAL;
++	}
++
++	ret = scnprintf(buf, PAGE_SIZE,
++		"pcc_cfg_r_c=%d\n"
++		"pcc_cfg_r_r=%d\n"
++		"pcc_cfg_r_g=%d\n"
++		"pcc_cfg_r_b=%d\n"
++		"pcc_cfg_g_c=%d\n"
++		"pcc_cfg_g_r=%d\n"
++		"pcc_cfg_g_g=%d\n"
++		"pcc_cfg_g_b=%d\n"
++		"pcc_cfg_b_c=%d\n"
++		"pcc_cfg_b_r=%d\n"
++		"pcc_cfg_b_g=%d\n"
++		"pcc_cfg_b_b=%d\n",
++		color_transform_pcc_cfg.r.c,
++		color_transform_pcc_cfg.r.r,
++		color_transform_pcc_cfg.r.g,
++		color_transform_pcc_cfg.r.b,
++		color_transform_pcc_cfg.g.c,
++		color_transform_pcc_cfg.g.r,
++		color_transform_pcc_cfg.g.g,
++		color_transform_pcc_cfg.g.b,
++		color_transform_pcc_cfg.b.c,
++		color_transform_pcc_cfg.b.r,
++		color_transform_pcc_cfg.b.g,
++		color_transform_pcc_cfg.b.b);
++
++	return ret;
++}
++
++static ssize_t thermal_hbm_disabled_store(struct device *device,
++			   struct device_attribute *attr,
++			   const char *buf, size_t count)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	char *input_copy, *input_dup = NULL;
++	bool thermal_hbm_disabled;
++	int ret;
++
++	input_copy = kstrdup(buf, GFP_KERNEL);
++	if (!input_copy) {
++		DRM_ERROR("can not allocate memory\n");
++		ret = -ENOMEM;
++		goto exit;
++	}
++	input_dup = input_copy;
++	/* removes leading and trailing whitespace from input_copy */
++	input_copy = strim(input_copy);
++	ret = kstrtobool(input_copy, &thermal_hbm_disabled);
++	if (ret) {
++		DRM_ERROR("input buffer conversion failed\n");
++		ret = -EAGAIN;
++		goto exit_free;
++	}
++
++	DRM_INFO("set thermal_hbm_disabled %d\n", thermal_hbm_disabled);
++	ret = dsi_display_set_thermal_hbm_disabled(connector, thermal_hbm_disabled);
++
++exit_free:
++	kfree(input_dup);
++exit:
++	return ret ? ret : count;
++}
++
++static ssize_t thermal_hbm_disabled_show(struct device *device,
++			   struct device_attribute *attr,
++			   char *buf)
++{
++	struct drm_connector *connector = to_drm_connector(device);
++	bool thermal_hbm_disabled;
++
++	dsi_display_get_thermal_hbm_disabled(connector, &thermal_hbm_disabled);
++
++	return snprintf(buf, PAGE_SIZE, "%d\n", thermal_hbm_disabled);
++}
++
++
++
+ static DEVICE_ATTR_RW(status);
+ static DEVICE_ATTR_RO(enabled);
+ static DEVICE_ATTR_RO(dpms);
+ static DEVICE_ATTR_RO(modes);
++static DEVICE_ATTR_RW(disp_param);
++static DEVICE_ATTR_RW(mipi_reg);
++static DEVICE_ATTR_RO(oled_pmic_id);
++static DEVICE_ATTR_RO(panel_info);
++static DEVICE_ATTR_RO(wp_info);
++static DEVICE_ATTR_RO(dynamic_fps);
++static DEVICE_ATTR_RW(doze_brightness);
++static DEVICE_ATTR_RO(gamma_test);
++static DEVICE_ATTR_RW(disp_count);
++static DEVICE_ATTR_RO(fod_ui_ready);
++static DEVICE_ATTR_RO(smart_fps_value);
++static DEVICE_ATTR_RW(thermal_hbm_disabled);
++static DEVICE_ATTR_RW(disp_pcc);
+ 
+ static struct attribute *connector_dev_attrs[] = {
+ 	&dev_attr_status.attr,
+ 	&dev_attr_enabled.attr,
+ 	&dev_attr_dpms.attr,
+ 	&dev_attr_modes.attr,
++	&dev_attr_disp_param.attr,
++	&dev_attr_mipi_reg.attr,
++	&dev_attr_oled_pmic_id.attr,
++	&dev_attr_panel_info.attr,
++	&dev_attr_wp_info.attr,
++	&dev_attr_dynamic_fps.attr,
++	&dev_attr_doze_brightness.attr,
++	&dev_attr_gamma_test.attr,
++	&dev_attr_disp_count.attr,
++	&dev_attr_fod_ui_ready.attr,
++	&dev_attr_smart_fps_value.attr,
++	&dev_attr_thermal_hbm_disabled.attr,
++	&dev_attr_disp_pcc.attr,
+ 	NULL
+ };
+ 
+diff --git a/drivers/video/backlight/backlight.c b/drivers/video/backlight/backlight.c
+index 33d2616ea2..85a7a2719f 100644
+--- a/drivers/video/backlight/backlight.c
++++ b/drivers/video/backlight/backlight.c
+@@ -294,12 +294,45 @@ static void bl_device_release(struct device *dev)
+ 	kfree(bd);
+ }
+ 
++static ssize_t brightness_clone_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct backlight_device *bd = to_backlight_device(dev);
++
++	return snprintf(buf, PAGE_SIZE, "%d\n", bd->props.brightness_clone);
++}
++
++static ssize_t brightness_clone_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	int rc;
++	struct backlight_device *bd = to_backlight_device(dev);
++	unsigned long brightness;
++	char *envp[2];
++
++	rc = kstrtoul(buf, 0, &brightness);
++	if (rc)
++		return rc;
++
++	bd->props.brightness_clone_backup = brightness;
++	bd->props.brightness_clone = brightness;
++	envp[0] = "SOURCE=sysfs";
++	envp[1] = NULL;
++	kobject_uevent_env(&bd->dev.kobj, KOBJ_CHANGE, envp);
++	sysfs_notify(&bd->dev.kobj, NULL, "brightness_clone");
++
++	return count;
++}
++
++static DEVICE_ATTR_RW(brightness_clone);
++
+ static struct attribute *bl_device_attrs[] = {
+ 	&dev_attr_bl_power.attr,
+ 	&dev_attr_brightness.attr,
+ 	&dev_attr_actual_brightness.attr,
+ 	&dev_attr_max_brightness.attr,
+ 	&dev_attr_type.attr,
++	&dev_attr_brightness_clone.attr,
+ 	NULL,
+ };
+ ATTRIBUTE_GROUPS(bl_device);
+diff --git a/drivers/video/backlight/dualktz8866.c b/drivers/video/backlight/dualktz8866.c
+index c9d2d643ba..f52d449aae 100644
+--- a/drivers/video/backlight/dualktz8866.c
++++ b/drivers/video/backlight/dualktz8866.c
+@@ -402,6 +402,7 @@ static int ktz8866_remove(struct i2c_client *client)
+ static const struct i2c_device_id ktz8866_ids[] = {
+ 	{ "ktz8866a", 0 },
+ 	{ "ktz8866b", 1 },
++	{},
+ };
+ MODULE_DEVICE_TABLE(i2c, ktz8866_ids);
+ 
+@@ -417,7 +418,7 @@ static struct of_device_id ktz8866_match_table[] = {
+ 
+ static struct i2c_driver ktz8866_driver = {
+     .driver = {
+-        .name = "dualktz8866",
++        .name = "ktz8866",
+         .owner = THIS_MODULE,
+         .of_match_table = ktz8866_match_table,
+     },
+diff --git a/techpack/display/msm/dsi/dsi_display.c b/techpack/display/msm/dsi/dsi_display.c
+index 183e67af37..6e4dccfcc4 100644
+--- a/techpack/display/msm/dsi/dsi_display.c
++++ b/techpack/display/msm/dsi/dsi_display.c
+@@ -8171,6 +8171,35 @@ static void __exit dsi_display_unregister(void)
+ 	dsi_ctrl_drv_unregister();
+ 	dsi_phy_drv_unregister();
+ }
++char *dsi_display_get_cmdline_panel_info(void)
++{
++	char *buffer = NULL, *buffer_dup = NULL;
++	char *pname = NULL;
++	char *panel_info = NULL;
++
++	buffer = kstrdup(dsi_display_primary, GFP_KERNEL);
++	if (!buffer)
++		return NULL;
++	buffer_dup = buffer;
++
++	buffer = strrchr(buffer, ',');
++	if (buffer && *buffer) {
++		pname = ++buffer;
++	} else {
++		goto exit;
++	}
++
++	buffer = strrchr(pname, ':');
++	if (buffer)
++		*buffer = '\0';
++
++	panel_info = kstrdup(pname, GFP_KERNEL);
++
++exit:
++	kfree(buffer_dup);
++	return panel_info;
++}
++
+ module_param_string(dsi_display0, dsi_display_primary, MAX_CMDLINE_PARAM_LEN,
+ 								0600);
+ MODULE_PARM_DESC(dsi_display0,
+diff --git a/techpack/display/msm/dsi/dsi_display.h b/techpack/display/msm/dsi/dsi_display.h
+index 5fc1b90cf0..fbd59d2386 100644
+--- a/techpack/display/msm/dsi/dsi_display.h
++++ b/techpack/display/msm/dsi/dsi_display.h
+@@ -751,4 +751,6 @@ struct dsi_display *get_main_display(void);
+ 
+ void dsi_display_set_fod_ui(struct dsi_display *display, bool status);
+ 
++char *dsi_display_get_cmdline_panel_info(void);
++
+ #endif /* _DSI_DISPLAY_H_ */
+diff --git a/techpack/display/msm/dsi/dsi_display_mi.c b/techpack/display/msm/dsi/dsi_display_mi.c
+index 85f8ee6e64..65654c915f 100644
+--- a/techpack/display/msm/dsi/dsi_display_mi.c
++++ b/techpack/display/msm/dsi/dsi_display_mi.c
+@@ -39,6 +39,34 @@
+ 
+ static atomic64_t g_param = ATOMIC64_INIT(0);
+ 
++static char oled_pmic_id_str[4] = {0};
++static char oled_wp_info_str[32] = {0};
++static bool wp_info_cmdline_flag = 0;
++
++static int __init
++oled_pmic_id_setup (char *str)
++{
++	size_t count = ((strlen(str) >= sizeof(oled_pmic_id_str)) ?
++					sizeof(oled_pmic_id_str) - 1 : strlen(str));
++	strncpy(oled_pmic_id_str, str, count);
++
++	return 1;
++}
++__setup("androidboot.oled_pmic_id=", oled_pmic_id_setup);
++
++
++static int __init
++oled_wp_info_setup (char *str)
++{
++	size_t count = ((strlen(str) >= sizeof(oled_wp_info_str)) ?
++					sizeof(oled_wp_info_str) - 1 : strlen(str));
++	strncpy(oled_wp_info_str, str, count);
++	pr_info("androidboot.oled_wp=%s\n", oled_wp_info_str);
++	wp_info_cmdline_flag = 1;
++	return 1;
++}
++__setup("androidboot.oled_wp=", oled_wp_info_setup);
++
+ int dsi_display_set_disp_param(struct drm_connector *connector,
+ 			u32 param_type)
+ {
+@@ -70,6 +98,248 @@ int dsi_display_set_disp_param(struct drm_connector *connector,
+ 	return ret;
+ }
+ 
++int dsi_display_get_disp_param(struct drm_connector *connector,
++			u32 *param_type)
++{
++	*param_type = (u32)atomic64_read(&g_param);
++	return 0;
++}
++
++int dsi_display_write_mipi_reg(struct drm_connector *connector,
++			char *buf)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++
++	if (!connector || !connector->encoder || !connector->encoder->bridge) {
++		pr_err("Invalid connector/encoder/bridge ptr\n");
++		return -EINVAL;
++	}
++
++	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
++	display = c_bridge->display;
++	if (!display || !display->panel) {
++		pr_err("Invalid display/panel ptr\n");
++		return -EINVAL;
++	}
++
++	return dsi_panel_write_mipi_reg(display->panel, buf);
++}
++
++ssize_t dsi_display_read_mipi_reg(struct drm_connector *connector,
++			char *buf)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++
++	if (!connector || !connector->encoder || !connector->encoder->bridge) {
++		pr_err("Invalid connector/encoder/bridge ptr\n");
++		return -EINVAL;
++	}
++
++	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
++	display = c_bridge->display;
++	if (!display || !display->panel) {
++		pr_err("Invalid display/panel ptr\n");
++		return -EINVAL;
++	}
++
++	return dsi_panel_read_mipi_reg(display->panel, buf);
++}
++
++ssize_t dsi_display_read_oled_pmic_id(struct drm_connector *connector,
++			char *buf)
++{
++	return snprintf(buf, PAGE_SIZE , "%s\n", oled_pmic_id_str);
++}
++
++ssize_t dsi_display_read_panel_info(struct drm_connector *connector,
++			char *buf)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++	char *pname = NULL;
++	ssize_t ret = 0;
++
++	pname = dsi_display_get_cmdline_panel_info();
++	if (pname) {
++		ret = snprintf(buf, PAGE_SIZE, "panel_name=%s\n", pname);
++		kfree(pname);
++	} else {
++		if (!connector || !connector->encoder || !connector->encoder->bridge) {
++			pr_err("Invalid connector/encoder/bridge ptr\n");
++			return -EINVAL;
++		}
++
++		c_bridge =  to_dsi_bridge(connector->encoder->bridge);
++		display = c_bridge->display;
++		if (!display || !display->panel) {
++			pr_err("Invalid display/panel ptr\n");
++			return -EINVAL;
++		}
++
++		if (display->name) {
++			/* find the last occurrence of a character in a string */
++			pname = strrchr(display->name, ',');
++			if (pname && *pname)
++				ret = snprintf(buf, PAGE_SIZE, "panel_name=%s\n", ++pname);
++			else
++				ret = snprintf(buf, PAGE_SIZE, "panel_name=%s\n", display->name);
++		} else {
++			ret = snprintf(buf, PAGE_SIZE, "panel_name=%s\n", "null");
++		}
++	}
++
++	return ret;
++}
++
++ssize_t dsi_display_read_wp_info(struct drm_connector *connector,
++			char *buf)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++
++	if (wp_info_cmdline_flag) {
++		return snprintf(buf, PAGE_SIZE , "%s\n", oled_wp_info_str);
++	} else {
++		if (!connector || !connector->encoder || !connector->encoder->bridge) {
++			pr_err("Invalid connector/encoder/bridge ptr\n");
++			return -EINVAL;
++		}
++
++		c_bridge =	to_dsi_bridge(connector->encoder->bridge);
++		display = c_bridge->display;
++		if (!display || !display->panel) {
++			pr_err("Invalid display/panel ptr\n");
++			return -EINVAL;
++		}
++
++		return dsi_panel_read_wp_info(display->panel, buf);
++	}
++}
++
++ssize_t dsi_display_read_dynamic_fps(struct drm_connector *connector,
++			char *buf)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++	struct dsi_display_mode *cur_mode = NULL;
++	ssize_t ret = 0;
++
++	if (!connector || !connector->encoder || !connector->encoder->bridge) {
++		pr_err("Invalid connector/encoder/bridge ptr\n");
++		return -EINVAL;
++	}
++
++	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
++	display = c_bridge->display;
++	if (!display || !display->panel) {
++		pr_err("Invalid display/panel ptr\n");
++		return -EINVAL;
++	}
++
++	mutex_lock(&display->display_lock);
++	cur_mode = display->panel->cur_mode;
++	if (cur_mode) {
++		ret = snprintf(buf, PAGE_SIZE, "%d\n", cur_mode->timing.refresh_rate);
++
++	} else {
++		ret = snprintf(buf, PAGE_SIZE, "%s\n", "null");
++	}
++	mutex_unlock(&display->display_lock);
++
++	return ret;
++}
++
++int dsi_display_set_doze_brightness(struct drm_connector *connector,
++			int doze_brightness)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++
++	if (!connector || !connector->encoder || !connector->encoder->bridge) {
++		pr_err("Invalid connector/encoder/bridge ptr\n");
++		return -EINVAL;
++	}
++
++	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
++	display = c_bridge->display;
++	if (!display || !display->panel) {
++		pr_err("Invalid display/panel ptr\n");
++		return -EINVAL;
++	}
++
++	return dsi_panel_set_doze_brightness(display->panel, doze_brightness, true);
++}
++
++ssize_t dsi_display_get_doze_brightness(struct drm_connector *connector,
++			char *buf)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++
++	if (!connector || !connector->encoder || !connector->encoder->bridge) {
++		pr_err("Invalid connector/encoder/bridge ptr\n");
++		return -EINVAL;
++	}
++
++	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
++	display = c_bridge->display;
++	if (!display || !display->panel) {
++		pr_err("Invalid display/panel ptr\n");
++		return -EINVAL;
++	}
++
++	return dsi_panel_get_doze_brightness(display->panel, buf);
++}
++
++int dsi_display_read_gamma_param(struct drm_connector *connector)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++	int rc = 0;
++
++	if (!connector || !connector->encoder || !connector->encoder->bridge) {
++		pr_err("Invalid connector/encoder/bridge ptr\n");
++		return -EINVAL;
++	}
++
++	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
++	display = c_bridge->display;
++	if (!display || !display->panel) {
++		pr_err("Invalid display/panel ptr\n");
++		return -EINVAL;
++	}
++
++	rc = dsi_panel_read_gamma_param(display->panel);
++	if (rc) {
++		pr_err("Failed to read gamma para, rc=%d\n", rc);
++	}
++
++	return rc;
++}
++
++ssize_t dsi_display_print_gamma_param(struct drm_connector *connector, char *buf)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++
++	if (!connector || !connector->encoder || !connector->encoder->bridge) {
++		pr_err("Invalid connector/encoder/bridge ptr\n");
++		return -EINVAL;
++	}
++
++	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
++	display = c_bridge->display;
++	if (!display || !display->panel) {
++		pr_err("Invalid display/panel ptr\n");
++		return -EINVAL;
++	}
++
++	return dsi_panel_print_gamma_param(display->panel, buf);
++
++}
++
+ int dsi_display_hbm_set_disp_param(struct drm_connector *connector,
+ 				u32 op_code)
+ {
+@@ -94,6 +364,36 @@ int dsi_display_hbm_set_disp_param(struct drm_connector *connector,
+ 	return rc;
+ }
+ 
++int dsi_display_count_set(struct drm_connector *connector, const char *buf)
++{
++	return 0;
++}
++ssize_t dsi_display_count_get(struct drm_connector *connector,	char *buf)
++{
++	return 0;
++}
++
++
++ssize_t dsi_display_fod_get(struct drm_connector *connector, char *buf)
++{
++	struct dsi_display *display = NULL;
++	struct dsi_bridge *c_bridge = NULL;
++
++	if (!connector || !connector->encoder || !connector->encoder->bridge) {
++		pr_err("Invalid connector/encoder/bridge ptr\n");
++		return -EINVAL;
++	}
++
++	c_bridge = to_dsi_bridge(connector->encoder->bridge);
++	display = c_bridge->display;
++	if (!display || !display->panel) {
++		pr_err("Invalid display/panel ptr\n");
++		return -EINVAL;
++	}
++
++	return snprintf(buf, PAGE_SIZE, "%d\n", display->panel->mi_cfg.fod_ui_ready);
++}
++
+ int dsi_display_esd_irq_ctrl(struct dsi_display *display,
+ 		bool enable)
+ {
+@@ -115,3 +415,62 @@ int dsi_display_esd_irq_ctrl(struct dsi_display *display,
+ 
+ 	return rc;
+ }
++
++
++int dsi_display_set_thermal_hbm_disabled(struct drm_connector *connector,
++			bool thermal_hbm_disabled)
++{
++	struct sde_connector *c_conn = NULL;
++	struct dsi_display *display = NULL;
++
++	if (!connector) {
++		pr_err("invalid argument\n");
++		return -EINVAL;
++	}
++
++	c_conn = to_sde_connector(connector);
++	if (!c_conn->display) {
++		pr_err("invalid connector display\n");
++		return -EINVAL;
++	}
++
++	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI) {
++		pr_err("unsupported connector (%s)\n", connector->name);
++		return -EINVAL;
++	}
++
++	display = (struct dsi_display *)c_conn->display;
++	return dsi_panel_set_thermal_hbm_disabled(display->panel, thermal_hbm_disabled);
++}
++
++int dsi_display_get_thermal_hbm_disabled(struct drm_connector *connector,
++			bool *thermal_hbm_disabled)
++{
++	struct sde_connector *c_conn = NULL;
++	struct dsi_display *display = NULL;
++
++	if (!connector) {
++		pr_err("invalid argument\n");
++		return -EINVAL;
++	}
++
++	c_conn = to_sde_connector(connector);
++	if (!c_conn->display) {
++		pr_err("invalid connector display\n");
++		return -EINVAL;
++	}
++
++	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI) {
++		pr_err("unsupported connector (%s)\n", connector->name);
++		return -EINVAL;
++	}
++
++	display = (struct dsi_display *)c_conn->display;
++	return dsi_panel_get_thermal_hbm_disabled(display->panel, thermal_hbm_disabled);
++}
++
++
++ssize_t dsi_display_get_smart_fps_value(struct drm_connector *connector, char *buf)
++{
++	return dsi_display_read_dynamic_fps(connector, buf);
++}
+diff --git a/techpack/display/msm/dsi/dsi_panel.c b/techpack/display/msm/dsi/dsi_panel.c
+index ea694f2735..5f51d025f5 100644
+--- a/techpack/display/msm/dsi/dsi_panel.c
++++ b/techpack/display/msm/dsi/dsi_panel.c
+@@ -1089,6 +1089,8 @@ static int dsi_panel_bl_register(struct dsi_panel *panel)
+ 		if (panel->mi_cfg.panel_id == 0x4C38314100420400){
+ 			// L81A dual backlight
+ 			rc = dsi_panel_wled_register_a(panel, bl);
++			if (rc)
++				goto error;
+ 			rc = dsi_panel_wled_register_b(panel, bl_slaver);
+ 		}else{
+ 			rc = dsi_panel_wled_register(panel, bl);
+diff --git a/techpack/display/msm/dsi/dsi_panel_mi.c b/techpack/display/msm/dsi/dsi_panel_mi.c
+index 07e146d6d1..74ebd7abdf 100755
+--- a/techpack/display/msm/dsi/dsi_panel_mi.c
++++ b/techpack/display/msm/dsi/dsi_panel_mi.c
+@@ -4156,3 +4156,202 @@ int dsi_panel_set_disp_param(struct dsi_panel *panel, u32 param)
+ 	return rc;
+ }
+ 
++
++ssize_t dsi_panel_print_gamma_param(struct dsi_panel *panel,
++				char *buf)
++{
++	int i = 0;
++	ssize_t count = 0;
++	struct gamma_cfg *gamma_cfg;
++	u8 *buffer = NULL;
++
++	if (!panel) {
++		pr_err("invalid params\n");
++		return -EINVAL;
++	}
++
++	if (!panel->mi_cfg.gamma_update_flag) {
++		pr_err("gamma_update_flag is not configed\n");
++		return -EINVAL;
++	}
++
++	gamma_cfg = &panel->mi_cfg.gamma_cfg;
++	if (!gamma_cfg->read_done) {
++		pr_info("Gamma parameter not read at POWER ON sequence\n");
++		return -EAGAIN;
++	}
++
++	mutex_lock(&panel->panel_lock);
++
++	count += snprintf(buf + count, PAGE_SIZE - count,
++				"Gamma 0xC8 OPT Read %d Parameter (60Hz)\n",
++				sizeof(gamma_cfg->otp_read_c8));
++	buffer = gamma_cfg->otp_read_c8;
++	for (i = 1; i <= sizeof(gamma_cfg->otp_read_c8); i++) {
++		if (i%8 && (i != sizeof(gamma_cfg->otp_read_c8))) {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X,",
++				gamma_cfg->otp_read_c8[i - 1]);
++		} else {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X\n",
++				gamma_cfg->otp_read_c8[i - 1]);
++		}
++	}
++
++	count += snprintf(buf + count, PAGE_SIZE - count,
++				"Gamma 0xC9 OPT Read %d Parameter (60Hz)\n",
++				sizeof(gamma_cfg->otp_read_c9));
++	buffer = gamma_cfg->otp_read_c9;
++	for (i = 1; i <= sizeof(gamma_cfg->otp_read_c9); i++) {
++		if (i%8 && (i != sizeof(gamma_cfg->otp_read_c9))) {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X,",
++				gamma_cfg->otp_read_c9[i - 1]);
++		} else {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X\n",
++				gamma_cfg->otp_read_c9[i - 1]);
++		}
++	}
++
++	count += snprintf(buf + count, PAGE_SIZE - count,
++				"Gamma 0xB3 OPT Read %d Parameter (60Hz)\n",
++				sizeof(gamma_cfg->otp_read_b3));
++	buffer = gamma_cfg->otp_read_b3;
++	for (i = 1; i <= sizeof(gamma_cfg->otp_read_b3); i++) {
++		if (i%8 && (i != sizeof(gamma_cfg->otp_read_b3))) {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X,",
++				gamma_cfg->otp_read_b3[i - 1]);
++		} else {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X\n",
++				gamma_cfg->otp_read_b3[i - 1]);
++		}
++	}
++
++	count += snprintf(buf + count, PAGE_SIZE - count,
++				"Gamma Flash 0xC8 Read %d Parameter (90Hz)\n",
++				sizeof(gamma_cfg->flash_read_c8));
++	buffer = gamma_cfg->flash_read_c8;
++	for (i = 1; i <= sizeof(gamma_cfg->flash_read_c8); i++) {
++		if (i%8 && (i != sizeof(gamma_cfg->flash_read_c8))) {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X,",
++				gamma_cfg->flash_read_c8[i - 1]);
++		} else {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X\n",
++				gamma_cfg->flash_read_c8[i - 1]);
++		}
++	}
++
++	count += snprintf(buf + count, PAGE_SIZE - count,
++				"Gamma Flash 0xC9 Read %d Parameter (90Hz)\n",
++				sizeof(gamma_cfg->flash_read_c9));
++	buffer = gamma_cfg->flash_read_c9;
++	for (i = 1; i <= sizeof(gamma_cfg->flash_read_c9); i++) {
++		if (i%8 && (i != sizeof(gamma_cfg->flash_read_c9))) {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X,",
++				gamma_cfg->flash_read_c9[i - 1]);
++		} else {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X\n",
++				gamma_cfg->flash_read_c9[i - 1]);
++		}
++	}
++
++	count += snprintf(buf + count, PAGE_SIZE - count,
++				"Gamma Flash 0xB3 Read %d Parameter (90Hz)\n",
++				sizeof(gamma_cfg->flash_read_b3));
++	buffer = gamma_cfg->flash_read_b3;
++	for (i = 1; i <= sizeof(gamma_cfg->flash_read_b3); i++) {
++		if (i%8 && (i != sizeof(gamma_cfg->flash_read_b3))) {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X,",
++				gamma_cfg->flash_read_b3[i - 1]);
++		} else {
++			count += snprintf(buf + count, PAGE_SIZE - count, "0x%02X\n",
++				gamma_cfg->flash_read_b3[i - 1]);
++		}
++	}
++
++	count += snprintf(buf + count, PAGE_SIZE - count,
++				"Gamma Flash Read Checksum Decimal(%d) (90Hz)\n",
++				((gamma_cfg->flash_read_checksum[0] << 8) +
++				gamma_cfg->flash_read_checksum[1]));
++	count += snprintf(buf + count, PAGE_SIZE - count,
++				"Gamma Flash Read 450 Parameter SUM(%d) (90Hz)\n",
++				gamma_cfg->gamma_checksum);
++
++	mutex_unlock(&panel->panel_lock);
++
++	return count;
++}
++
++ssize_t dsi_panel_get_doze_brightness(struct dsi_panel *panel, char *buf)
++{
++	ssize_t count = 0;
++	struct dsi_panel_mi_cfg *mi_cfg;
++
++	if (!panel) {
++		pr_err("invalid params\n");
++		return -EAGAIN;
++	}
++
++	mutex_lock(&panel->panel_lock);
++
++	mi_cfg = &panel->mi_cfg;
++	count = snprintf(buf, PAGE_SIZE, "%d\n", mi_cfg->doze_brightness_state);
++
++	mutex_unlock(&panel->panel_lock);
++
++	return count;
++}
++
++int dsi_panel_set_thermal_hbm_disabled(struct dsi_panel *panel,
++			bool thermal_hbm_disabled)
++{
++	struct dsi_panel_mi_cfg *mi_cfg;
++	int ret = 0;
++
++	if (!panel) {
++		pr_err("invalid params\n");
++		return -EAGAIN;
++	}
++
++	mi_cfg = &panel->mi_cfg;
++
++	pr_info("thermal_hbm_disabled = %d, hbm_enabled = %d\n", thermal_hbm_disabled, mi_cfg->hbm_enabled);
++
++	if (thermal_hbm_disabled) {
++		dsi_panel_set_disp_param(panel, DISPPARAM_SET_THERMAL_HBM_DISABLE);
++		if (mi_cfg->hbm_enabled && panel->panel_initialized) {
++			dsi_panel_set_disp_param(panel, DISPPARAM_HBM_OFF | DISPPARAM_THERMAL_SET);
++			if (mi_cfg->hbm_brightness)
++				ret = dsi_panel_update_backlight(panel, 2047);
++		}
++	} else {
++		dsi_panel_set_disp_param(panel, DISPPARAM_CLEAR_THERMAL_HBM_DISABLE);
++		if (mi_cfg->hbm_enabled && panel->panel_initialized) {
++			dsi_panel_set_disp_param(panel, DISPPARAM_HBM_ON | DISPPARAM_THERMAL_SET);
++			if (mi_cfg->hbm_brightness)
++				ret = dsi_panel_update_backlight(panel, mi_cfg->last_bl_level);
++		}
++	}
++
++	return ret;
++}
++
++int dsi_panel_get_thermal_hbm_disabled(struct dsi_panel *panel,
++			bool *thermal_hbm_disabled)
++{
++	ssize_t count = 0;
++	struct dsi_panel_mi_cfg *mi_cfg;
++
++	if (!panel) {
++		pr_err("invalid params\n");
++		return -EAGAIN;
++	}
++
++	mutex_lock(&panel->panel_lock);
++
++	mi_cfg = &panel->mi_cfg;
++	*thermal_hbm_disabled = mi_cfg->thermal_hbm_disabled;
++
++	mutex_unlock(&panel->panel_lock);
++
++	return count;
++}
++
+diff --git a/techpack/display/msm/dsi/dsi_panel_mi.h b/techpack/display/msm/dsi/dsi_panel_mi.h
+index f8351a9889..510b8087c2 100755
+--- a/techpack/display/msm/dsi/dsi_panel_mi.h
++++ b/techpack/display/msm/dsi/dsi_panel_mi.h
+@@ -412,4 +412,9 @@ int dsi_panel_power_turn_off(bool on);
+ 
+ int mi_dsi_panel_set_fod_brightness(struct mipi_dsi_device *dsi, u16 brightness);
+ 
++ssize_t dsi_panel_print_gamma_param(struct dsi_panel *panel, char *buf);
++ssize_t dsi_panel_get_doze_brightness(struct dsi_panel *panel, char *buf);
++int dsi_panel_set_thermal_hbm_disabled(struct dsi_panel *panel, bool thermal_hbm_disabled);
++int dsi_panel_get_thermal_hbm_disabled(struct dsi_panel *panel, bool *thermal_hbm_disabled);
++
+ #endif /* _DSI_PANEL_MI_H_ */
+diff --git a/techpack/display/msm/sde/sde_color_processing.c b/techpack/display/msm/sde/sde_color_processing.c
+index d887162305..c0b965dc31 100644
+--- a/techpack/display/msm/sde/sde_color_processing.c
++++ b/techpack/display/msm/sde/sde_color_processing.c
+@@ -246,10 +246,7 @@ static int set_dspp_vlut_feature(struct sde_hw_dspp *hw_dspp,
+ 	return ret;
+ }
+ 
+-static struct drm_msm_pcc color_transform_pcc_cfg = {
+-	.r.c = 0, .r.r = 32768, .r.g = 0, .r.b = 0,
+-	.g.c = 0, .g.r = 0, .g.g = 32768, .g.b = 0,
+-	.b.c = 0, .b.r = 0, .b.g = 0, .b.b = 32768,};
++extern struct drm_msm_pcc color_transform_pcc_cfg;
+ static struct drm_msm_pcc pcc_cfg_clear;
+ 
+ void sde_dspp_clear_pcc(struct sde_hw_cp_cfg *hw_cfg)
+-- 
+2.47.3
+

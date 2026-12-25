@@ -1,0 +1,1808 @@
+From 0f4b9a904eca85da5348e7a13c6870001bdc81d5 Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sun, 20 Dec 2026 19:15:54 +0800
+Subject: [PATCH 11/14] dagu: Steady alignment with stock OS2.0.10.0
+ (PERF_CRITICAL_RT_TASK, BOOT_INFO, HWCONF_MANAGER, XLOGCHAR, THERMAL_DIMMING,
+ HIMAX_INSPECT, FORTIFY_SOURCE, KPTI)
+
+---
+ arch/arm64/Kconfig                            |  14 +
+ .../vendor/xiaomi/dagu-a17-hyperos.config     |  15 +
+ arch/arm64/include/asm/bootinfo.h             |  53 ++
+ arch/arm64/include/asm/hwconf_manager.h       |  52 ++
+ arch/arm64/kernel/Makefile                    |   3 +
+ arch/arm64/kernel/bootinfo.c                  | 195 ++++++
+ arch/arm64/kernel/hwconf_manager.c            | 662 ++++++++++++++++++
+ drivers/android/binder.c                      |  17 +
+ drivers/char/Kconfig                          |   5 +
+ drivers/char/Makefile                         |   2 +
+ drivers/char/xlogchar.c                       | 265 +++++++
+ drivers/char/xlogchar.h                       |  40 ++
+ drivers/input/misc/qpnp-power-on.c            |  46 ++
+ drivers/video/backlight/Kconfig               |   6 +
+ fs/proc/base.c                                | 168 +++++
+ include/linux/input/qpnp-power-on.h           |  10 +
+ include/linux/sched.h                         |   3 +
+ init/Kconfig                                  |   7 +
+ kernel/fork.c                                 |   3 +
+ 19 files changed, 1566 insertions(+)
+ create mode 100644 arch/arm64/include/asm/bootinfo.h
+ create mode 100644 arch/arm64/include/asm/hwconf_manager.h
+ create mode 100644 arch/arm64/kernel/bootinfo.c
+ create mode 100644 arch/arm64/kernel/hwconf_manager.c
+ create mode 100644 drivers/char/xlogchar.c
+ create mode 100644 drivers/char/xlogchar.h
+
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index 479ca09d9f..631893e6fa 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -1721,6 +1721,20 @@ config KRYO_PMU_WORKAROUND
+ 
+ 	  Enable this flag for effect SoCs.
+ 
++config BOOT_INFO
++	bool "Boot information from bootloader"
++	default y
++	help
++	  On embedded linux device, we try to collect more information from
++	  bootloader to kernel. eg. powerup reason.
++
++config HWCONF_MANAGER
++	bool "Hardware configuration and monitor information"
++	default y
++	help
++	  It provides all kinds of components configuration information and
++	  monitor values.
++
+ config BUILD_ARM64_DT_OVERLAY
+ 	bool "enable DT overlay compilation support"
+ 	depends on OF
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 54666eae9f..7f8d089cce 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -83,3 +83,18 @@ CONFIG_DEBUG_INFO=n
+ # Use only dualktz8866 on dagu (matches stock dagu_user_defconfig)
+ # CONFIG_BACKLIGHT_KTZ8866 is not set
+ CONFIG_BACKLIGHT_DUALKTZ8866=y
++
++# Official HyperOS 2.0 (OS2.0.10.0) steady alignment
++CONFIG_PERF_CRITICAL_RT_TASK=y
++CONFIG_BOOT_INFO=y
++CONFIG_HWCONF_MANAGER=y
++CONFIG_XLOGCHAR=y
++CONFIG_THERMAL_DIMMING=y
++CONFIG_TOUCHSCREEN_HIMAX_INSPECT=y
++CONFIG_FORTIFY_SOURCE=y
++CONFIG_UNMAP_KERNEL_AT_EL0=y
++CONFIG_NF_CONNTRACK_PROCFS=y
++CONFIG_CPU_FREQ_GOV_ONDEMAND=y
++CONFIG_CPU_FREQ_GOV_CONSERVATIVE=y
++CONFIG_CPU_IDLE_GOV_MENU=y
++CONFIG_SCHED_AUTOGROUP=y
+diff --git a/arch/arm64/include/asm/bootinfo.h b/arch/arm64/include/asm/bootinfo.h
+new file mode 100644
+index 0000000000..c295e7f52c
+--- /dev/null
++++ b/arch/arm64/include/asm/bootinfo.h
+@@ -0,0 +1,53 @@
++/*
++ * bootinfo.h
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++
++#ifndef __ASMARM_BOOTINFO_H
++#define __ASMARM_BOOTINFO_H
++
++#define HW_DEVID_VERSION_SHIFT 8
++#define HW_DEVID_VERSION_MASK  0xF00UL
++#define HW_MAJOR_VERSION_SHIFT 4
++#define HW_MAJOR_VERSION_MASK  0xF0
++#define HW_MINOR_VERSION_SHIFT 0
++#define HW_MINOR_VERSION_MASK  0x0F
++
++typedef enum {
++	PU_REASON_EVENT_HWRST,
++	PU_REASON_EVENT_SMPL,
++	PU_REASON_EVENT_RTC,
++	PU_REASON_EVENT_DC_CHG,
++	PU_REASON_EVENT_USB_CHG,
++	PU_REASON_EVENT_PON1,
++	PU_REASON_EVENT_CABLE,
++	PU_REASON_EVENT_KPD,
++	PU_REASON_EVENT_WARMRST,
++	PU_REASON_EVENT_LPK,
++	PU_REASON_MAX
++} powerup_reason_t;
++
++enum {
++	RS_REASON_EVENT_WDOG,
++	RS_REASON_EVENT_KPANIC,
++	RS_REASON_EVENT_NORMAL,
++	RS_REASON_EVENT_OTHER,
++	RS_REASON_EVENT_DVE,
++	RS_REASON_EVENT_DVL,
++	RS_REASON_EVENT_DVK,
++	RS_REASON_EVENT_FASTBOOT,
++	RS_REASON_MAX
++};
++
++#define RESTART_EVENT_WDOG              0x10000
++#define RESTART_EVENT_KPANIC            0x20000
++#define RESTART_EVENT_NORMAL            0x40000
++#define RESTART_EVENT_OTHER             0x80000
++
++unsigned int get_powerup_reason(void);
++int is_abnormal_powerup(void);
++void set_powerup_reason(unsigned int powerup_reason);
++#endif
+diff --git a/arch/arm64/include/asm/hwconf_manager.h b/arch/arm64/include/asm/hwconf_manager.h
+new file mode 100644
+index 0000000000..77ee80b667
+--- /dev/null
++++ b/arch/arm64/include/asm/hwconf_manager.h
+@@ -0,0 +1,52 @@
++/*
++ * hwconf_manager.h
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++
++#ifndef _LINUX_HWCONF_MANAGER_H
++#define _LINUX_HWCONF_MANAGER_H
++
++#ifdef CONFIG_HWCONF_MANAGER
++extern int register_hw_component_info(char *component_name);
++extern int add_hw_component_info(char *component_name, char *key, char *value);
++extern int unregister_hw_component_info(char *component_name);
++extern int register_hw_monitor_info(char *component_name);
++extern int add_hw_monitor_info(char *component_name, char *mon_key, char *mon_value);
++extern int update_hw_monitor_info(char *component_name, char *mon_key, char *mon_value);
++extern int hw_monitor_notifier_register(struct notifier_block *nb);
++extern int hw_monitor_notifier_unregister(struct notifier_block *nb);
++extern int unregister_hw_monitor_info(char *component_name);
++#else
++static inline int register_hw_component_info(char *component_name)
++{
++}
++static inline int add_hw_component_info(char *component_name, char *key, char *value)
++{
++}
++static inline int unregister_hw_component_info(char *component_name)
++{
++}
++static inline int register_hw_monitor_info(char *component_name)
++{
++}
++static inline int add_hw_monitor_info(char *component_name, char *mon_key, char *mon_value)
++{
++}
++static inline int update_hw_monitor_info(char *component_name, char *mon_key, char *mon_value)
++{
++}
++static inline int hw_monitor_notifier_register(struct notifier_block *nb)
++{
++}
++static inline int hw_monitor_notifier_unregister(struct notifier_block *nb)
++{
++}
++static inline int unregister_hw_monitor_info(char *component_name)
++{
++}
++#endif
++
++#endif
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index f0d7f22fae..fcd040b83e 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -73,3 +73,6 @@ extra-y					+= $(head-y) vmlinux.lds
+ ifeq ($(CONFIG_DEBUG_EFI),y)
+ AFLAGS_head.o += -DVMLINUX_PATH="\"$(realpath $(objtree)/vmlinux)\""
+ endif
++
++arm64-obj-$(CONFIG_BOOT_INFO)		+= bootinfo.o
++arm64-obj-$(CONFIG_HWCONF_MANAGER)	+= hwconf_manager.o
+diff --git a/arch/arm64/kernel/bootinfo.c b/arch/arm64/kernel/bootinfo.c
+new file mode 100644
+index 0000000000..018537a29a
+--- /dev/null
++++ b/arch/arm64/kernel/bootinfo.c
+@@ -0,0 +1,195 @@
++/*
++ * bootinfo.c
++ *
++ * Copyright (C) 2011 Xiaomi Ltd.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++
++#include <linux/module.h>
++#include <linux/kernel.h>
++#include <linux/init.h>
++#include <linux/fs.h>
++#include <linux/string.h>
++#include <asm/setup.h>
++#include <asm/bootinfo.h>
++#include <linux/bitops.h>
++#include <linux/input/qpnp-power-on.h>
++
++static const char * const powerup_reasons[PU_REASON_MAX] = {
++	[PU_REASON_EVENT_KPD]		= "keypad",
++	[PU_REASON_EVENT_RTC]		= "rtc",
++	[PU_REASON_EVENT_CABLE]		= "cable",
++	[PU_REASON_EVENT_SMPL]		= "smpl",
++	[PU_REASON_EVENT_PON1]		= "pon1",
++	[PU_REASON_EVENT_USB_CHG]	= "usb_chg",
++	[PU_REASON_EVENT_DC_CHG]	= "dc_chg",
++	[PU_REASON_EVENT_HWRST]		= "hw_reset",
++	[PU_REASON_EVENT_LPK]		= "long_power_key",
++};
++
++static const char * const reset_reasons[RS_REASON_MAX] = {
++	[RS_REASON_EVENT_WDOG]		= "wdog",
++	[RS_REASON_EVENT_KPANIC]	= "kpanic",
++	[RS_REASON_EVENT_NORMAL]	= "reboot",
++	[RS_REASON_EVENT_OTHER]		= "other",
++	[RS_REASON_EVENT_DVE]		= "dm_verity_enforcing",
++	[RS_REASON_EVENT_DVL]		= "dm_verity_logging",
++	[RS_REASON_EVENT_DVK]		= "dm_verity_keysclear",
++	[RS_REASON_EVENT_FASTBOOT]	= "fastboot_reboot",
++};
++
++static struct kobject *bootinfo_kobj;
++static powerup_reason_t powerup_reason;
++
++#define bootinfo_attr(_name) \
++static struct kobj_attribute _name##_attr = {	\
++	.attr	= {				\
++		.name = __stringify(_name),	\
++		.mode = 0644,			\
++	},					\
++	.show	= _name##_show,			\
++	.store	= NULL,				\
++}
++
++#define bootinfo_func_init(type, name, initval)	\
++static type name = (initval);			\
++type get_##name(void)				\
++{						\
++	return name;				\
++}						\
++void set_##name(type __##name)			\
++{						\
++	name = __##name;			\
++}
++
++int is_abnormal_powerup(void)
++{
++	u32 pu_reason = get_powerup_reason();
++
++	return (pu_reason & (RESTART_EVENT_KPANIC | RESTART_EVENT_WDOG)) |
++		(pu_reason & BIT(PU_REASON_EVENT_HWRST) & RESTART_EVENT_OTHER);
++}
++
++static ssize_t powerup_reason_show(struct kobject *kobj,
++			struct kobj_attribute *attr, char *buf)
++{
++	char *s = buf;
++	u32 pu_reason;
++	int pu_reason_index = PU_REASON_MAX;
++	u32 reset_reason;
++	int reset_reason_index = RS_REASON_MAX;
++
++	pu_reason = get_powerup_reason();
++	if (((pu_reason & BIT(PU_REASON_EVENT_HWRST))
++		&& qpnp_pon_is_ps_hold_reset()) ||
++		(pu_reason & BIT(PU_REASON_EVENT_WARMRST))) {
++		reset_reason = pu_reason >> 16;
++		reset_reason_index =
++		find_first_bit((unsigned long *)&reset_reason,
++				sizeof(reset_reason)*BITS_PER_BYTE);
++		if (reset_reason_index < RS_REASON_MAX
++			&& reset_reason_index >= 0) {
++			if (reset_reason_index == RS_REASON_EVENT_FASTBOOT)
++				reset_reason_index = RS_REASON_EVENT_NORMAL;
++			s += snprintf(s,
++				strlen(reset_reasons[reset_reason_index]) + 2,
++				"%s\n", reset_reasons[reset_reason_index]);
++			pr_debug("%s: rs_reason [0x%x], first non-zero bit %d\n",
++				__func__, reset_reason, reset_reason_index);
++			goto out;
++		};
++	}
++	if (qpnp_pon_is_lpk() &&
++		(pu_reason & BIT(PU_REASON_EVENT_HWRST)))
++		pu_reason_index = PU_REASON_EVENT_LPK;
++	else if (pu_reason & BIT(PU_REASON_EVENT_HWRST))
++		pu_reason_index = PU_REASON_EVENT_HWRST;
++	else if (pu_reason & BIT(PU_REASON_EVENT_SMPL))
++		pu_reason_index = PU_REASON_EVENT_SMPL;
++	else if (pu_reason & BIT(PU_REASON_EVENT_RTC))
++		pu_reason_index = PU_REASON_EVENT_RTC;
++	else if (pu_reason & BIT(PU_REASON_EVENT_USB_CHG))
++		pu_reason_index = PU_REASON_EVENT_USB_CHG;
++	else if (pu_reason & BIT(PU_REASON_EVENT_DC_CHG))
++		pu_reason_index = PU_REASON_EVENT_DC_CHG;
++	else if (pu_reason & BIT(PU_REASON_EVENT_KPD))
++		pu_reason_index = PU_REASON_EVENT_KPD;
++	else if (pu_reason & BIT(PU_REASON_EVENT_PON1))
++		pu_reason_index = PU_REASON_EVENT_PON1;
++	else if (pu_reason & BIT(PU_REASON_EVENT_CABLE))
++		pu_reason_index = PU_REASON_EVENT_CABLE;
++
++	if (pu_reason_index < PU_REASON_MAX && pu_reason_index >= 0) {
++		s += snprintf(s, strlen(powerup_reasons[pu_reason_index]) + 2,
++				"%s\n", powerup_reasons[pu_reason_index]);
++		pr_debug("%s: pu_reason [0x%x] index %d\n",
++			__func__, pu_reason, pu_reason_index);
++		goto out;
++	}
++	s += snprintf(s, 15, "unknown reboot\n");
++out:
++	return (s - buf);
++}
++
++static ssize_t powerup_reason_details_show(struct kobject *kobj,
++			struct kobj_attribute *attr, char *buf)
++{
++	u32 pu_reason;
++
++	pu_reason = get_powerup_reason();
++
++	return snprintf(buf, 11, "0x%x\n", pu_reason);
++}
++
++bootinfo_attr(powerup_reason);
++bootinfo_attr(powerup_reason_details);
++bootinfo_func_init(u32, powerup_reason, 0);
++
++static struct attribute *g[] = {
++	&powerup_reason_attr.attr,
++	&powerup_reason_details_attr.attr,
++	NULL,
++};
++
++static struct attribute_group attr_group = {
++	.attrs = g,
++};
++
++static int __init bootinfo_init(void)
++{
++	int ret = -ENOMEM;
++
++	bootinfo_kobj = kobject_create_and_add("bootinfo", NULL);
++	if (bootinfo_kobj == NULL) {
++		pr_err("bootinfo_init: subsystem_register failed\n");
++		goto fail;
++	}
++
++	ret = sysfs_create_group(bootinfo_kobj, &attr_group);
++	if (ret) {
++		pr_err("bootinfo_init: subsystem_register failed\n");
++		goto sys_fail;
++	}
++
++	return ret;
++
++sys_fail:
++	kobject_del(bootinfo_kobj);
++fail:
++	return ret;
++
++}
++
++static void __exit bootinfo_exit(void)
++{
++	if (bootinfo_kobj) {
++		sysfs_remove_group(bootinfo_kobj, &attr_group);
++		kobject_del(bootinfo_kobj);
++	}
++}
++
++core_initcall(bootinfo_init);
++module_exit(bootinfo_exit);
+diff --git a/arch/arm64/kernel/hwconf_manager.c b/arch/arm64/kernel/hwconf_manager.c
+new file mode 100644
+index 0000000000..31abdad23f
+--- /dev/null
++++ b/arch/arm64/kernel/hwconf_manager.c
+@@ -0,0 +1,662 @@
++/*
++ * hwconf_manager.c
++ *
++ * Copyright (C) 2016 Xiaomi Ltd.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ */
++
++#include <linux/module.h>
++#include <linux/kernel.h>
++#include <linux/init.h>
++#include <linux/fs.h>
++#include <linux/string.h>
++#include <linux/slab.h>
++#include <linux/ctype.h>
++#include <linux/debugfs.h>
++#include <linux/crypto.h>
++#include <asm/setup.h>
++#include <asm/hwconf_manager.h>
++
++#define MAX_LEN_STR 256
++char *print_buf;
++
++typedef struct hw_item {
++	struct hw_item *next;
++	struct hw_item *child;
++	char name[MAX_LEN_STR];
++	char value[MAX_LEN_STR];
++} hw_item;
++
++struct hw_info_manager {
++	struct hw_item *hw_monitor;
++	struct crypto_cipher *tfm;
++	struct kobject *hwconf_kobj;
++	struct dentry *hwconf_check;
++	int hw_mon_inited;
++};
++
++struct hw_info_manager *info_manager;
++
++void hw_item_free(hw_item *item)
++{
++	hw_item *next;
++
++	while (item) {
++		next = item->next;
++		if (item->child)
++			hw_item_free(item->child);
++		kfree(item);
++		item = next;
++	}
++}
++
++hw_item *hw_item_get_child(hw_item *root, const char *name)
++{
++	hw_item *item = root->child;
++
++	while (item && strncmp(item->name, name, MAX_LEN_STR))
++		item = item->next;
++
++	return item;
++}
++
++void hw_item_add_child(hw_item *root, const char *name, const char *value)
++{
++	hw_item *child, *it;
++	pr_info("hw_item_add_child: %s:%s\n", name, value);
++
++	it = kmalloc(sizeof(hw_item), GFP_KERNEL);
++	if (!it) {
++		return;
++	} else {
++		memset(it, 0, sizeof(hw_item));
++		if (name)
++			strlcpy(it->name, name, MAX_LEN_STR);
++
++		if (value)
++			strlcpy(it->value, value, MAX_LEN_STR);
++
++		child = root->child;
++
++		if (!child) {
++			root->child = it;
++		} else {
++			while (child && child->next)
++				child = child->next;
++
++			child->next = it;
++		}
++	}
++}
++
++void hw_item_update_child(hw_item *child, const char *name, const char *value)
++{
++	if (!child) {
++		return;
++	}
++
++	memset(child->value, 0, MAX_LEN_STR);
++	if (value) {
++		strlcpy(child->value, value, MAX_LEN_STR);
++	}
++}
++
++void hw_item_remove(hw_item *root, char *component_name)
++{
++	bool in_list = false;
++	hw_item *parent = root;
++	hw_item *item = root->child;
++
++	while (item && strncmp(item->name, component_name, MAX_LEN_STR)) {
++		parent = item;
++		item = item->next;
++		in_list = true;
++	}
++
++	if (item) {
++		if (in_list) {
++			parent->next = item->next;
++		} else {
++			parent->child = item->next;
++		}
++
++		hw_item_free(item);
++	}
++}
++
++static char *hw_item_print(hw_item *item, int ident, int *offset)
++{
++	hw_item *next;
++	int i, ident_child;
++	int size = *offset;
++
++	if (!print_buf) {
++		pr_err("hw_item_print: print_buf kmalloc failed\n");
++		return NULL;
++	}
++
++	if (ident == 0) {
++		for (i = 0; i < ident * 4; i++) {
++			size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", " ");
++		}
++		size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "{\n");
++	}
++
++	while (item) {
++		next = item->next;
++		if (item->child) {
++			if (strlen(item->name) != 0) {
++				for (i = 0; i < (ident + 1) * 4; i++) {
++					size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", " ");
++				}
++				size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "\"");
++				size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", item->name);
++				size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "\" : {\n");
++			}
++
++			ident_child = (strlen(item->name) == 0) ? (ident + 1) : (ident + 2);
++
++			*offset = size;
++			hw_item_print(item->child, ident_child, offset);
++			size = *offset;
++
++			if (strlen(item->name) != 0) {
++				for (i = 0; i < (ident + 1) * 4; i++) {
++					size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", " ");
++				}
++
++				if (next) {
++					size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "},\n");
++				} else {
++					size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "}\n");
++				}
++			}
++		} else {
++			for (i = 0; i < (ident + 1) * 4; i++) {
++				size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", " ");
++			}
++			size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "\"");
++			size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", item->name);
++			size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "\"");
++			size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", " : ");
++
++			if (strlen(item->value) != 0) {
++				size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "\"");
++				size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", item->value);
++				if (next) {
++					size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "\",");
++				} else {
++					size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "\"");
++				}
++			}
++			size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "\n");
++		}
++
++		item = next;
++	}
++
++	if (ident == 0) {
++		for (i = 0; i < (ident * 4); i++) {
++			size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", " ");
++		}
++		size += snprintf(print_buf + size, PAGE_SIZE - size, "%s", "}\n");
++	}
++
++	*offset = size;
++
++	return print_buf;
++}
++
++static char *hw_item_dump()
++{
++	int offset = 0;
++	memset(print_buf, 0, PAGE_SIZE);
++	return hw_item_print(info_manager->hw_monitor, 0, &offset);
++}
++
++static RAW_NOTIFIER_HEAD(hw_mon_notifier_list);
++static DEFINE_MUTEX(hw_mon_notifier_lock);
++
++#define INIT_KEY "0123456789"
++char crypto_key[32] = INIT_KEY;
++
++#define __HWINFO_DECRYPT_DEBUG__ 0
++
++#define hwconf_attr(_name) \
++static struct kobj_attribute _name##_attr = {	\
++	.attr	= {				\
++		.name = __stringify(_name),	\
++		.mode = 0644,			\
++	},					\
++	.show	= _name##_show,			\
++	.store	= _name##_store,		\
++}
++
++int add_hw_component_info(char *component_name, char *key, char *value)
++{
++	return 0;
++}
++EXPORT_SYMBOL(add_hw_component_info);
++
++int register_hw_component_info(char *component_name)
++{
++	return 0;
++}
++EXPORT_SYMBOL(register_hw_component_info);
++
++int unregister_hw_component_info(char *component_name)
++{
++	return 0;
++}
++EXPORT_SYMBOL(unregister_hw_component_info);
++
++int update_hw_monitor_info(char *component_name, char *mon_key, char *mon_value)
++{
++	hw_item *component;
++	hw_item *child;
++
++	if (!info_manager->hw_monitor) {
++		pr_err("hwconfig_manager is still not ready.\n");
++		return -EINVAL;
++	}
++
++	component = hw_item_get_child(info_manager->hw_monitor,
++					component_name);
++	if (!component) {
++		pr_err("No component %s\n", component_name);
++		return -EINVAL;
++	}
++
++	child = hw_item_get_child(component, mon_key);
++	if (!child) {
++		pr_err("Not find %s in %s\n", mon_key, component_name);
++		return -EINVAL;
++	}
++
++	hw_item_update_child(child, mon_key, mon_value);
++	pr_debug("%s: %s\n", __func__, hw_item_dump());
++
++	return 0;
++}
++EXPORT_SYMBOL(update_hw_monitor_info);
++
++int add_hw_monitor_info(char *component_name, char *mon_key, char *mon_value)
++{
++	hw_item *component;
++
++	if (!info_manager->hw_monitor) {
++		pr_err("hwconfig_manager is still not ready.\n");
++		return -EINVAL;
++	}
++
++	component = hw_item_get_child(info_manager->hw_monitor,
++					component_name);
++	if (!component) {
++		pr_err("can NOT find %s\n", component_name);
++		return -EINVAL;
++	}
++
++	if (hw_item_get_child(component, mon_key)) {
++		pr_err("%s is added in %s already\n", mon_key, component_name);
++		return -EINVAL;
++	}
++
++	hw_item_add_child(component, mon_key, mon_value);
++	pr_debug("%s: %s\n", __func__, hw_item_dump());
++
++	return 0;
++}
++EXPORT_SYMBOL(add_hw_monitor_info);
++
++int register_hw_monitor_info(char *component_name)
++{
++	hw_item *component;
++
++	if (!info_manager->hw_monitor) {
++		pr_err("hwconfig_manager is still not ready.\n");
++		return -EINVAL;
++	}
++
++	component = hw_item_get_child(info_manager->hw_monitor,
++					component_name);
++	if (component) {
++		pr_err("%s is registered already\n", component_name);
++		return -EINVAL;
++	}
++
++	hw_item_add_child(info_manager->hw_monitor,
++			      component_name, NULL);
++
++	pr_debug("%s: %s\n", __func__, hw_item_dump());
++
++	return 0;
++}
++EXPORT_SYMBOL(register_hw_monitor_info);
++
++int unregister_hw_monitor_info(char *component_name)
++{
++	hw_item *component;
++
++	if (!info_manager->hw_monitor) {
++		pr_err("hwconfig_manager is still not ready.\n");
++		return -EINVAL;
++	}
++
++	component = hw_item_get_child(info_manager->hw_monitor,
++					component_name);
++	if (!component)
++		return -EINVAL;
++
++	hw_item_remove(info_manager->hw_monitor, component_name);
++	return 0;
++}
++EXPORT_SYMBOL(unregister_hw_monitor_info);
++
++static ssize_t hw_info_store(struct kobject *kobj,
++			     struct kobj_attribute *attr, const char *buf,
++			     size_t count)
++{
++	memcpy(crypto_key, buf, sizeof(crypto_key));
++
++	pr_debug("%s crypto_key=%s\n", __func__, crypto_key);
++
++	return count;
++}
++
++#if __HWINFO_DECRYPT_DEBUG__
++static int hw_info_decrypt_test(char *buf, size_t len)
++{
++	char *dest;
++	unsigned int blocksize;
++	int i;
++	int ret;
++
++	info_manager->tfm = crypto_alloc_cipher("aes",
++			CRYPTO_ALG_TYPE_BLKCIPHER, CRYPTO_ALG_ASYNC);
++	if (IS_ERR(info_manager->tfm)) {
++		pr_err("Failed to load transform for aes mode!\n");
++		ret = -EINVAL;
++		goto out;
++	}
++
++	ret = crypto_cipher_setkey(info_manager->tfm, crypto_key,
++				   sizeof(crypto_key));
++	if (ret) {
++		pr_err("Failed to setkey\n");
++		ret = -EINVAL;
++		goto free_cipher;
++	}
++
++	blocksize = crypto_cipher_blocksize(info_manager->tfm);
++	if (!blocksize) {
++		ret = -EINVAL;
++		goto free_cipher;
++	}
++
++	dest = kzalloc(len, GFP_KERNEL);
++	if (!dest) {
++		ret = -ENOMEM;
++		goto free_cipher;
++	}
++
++	for (i = 0; i < len; i += blocksize)
++		crypto_cipher_decrypt_one(info_manager->tfm,
++					  &dest[i], &buf[i]);
++
++	pr_debug("%s: %s\n", __func__, dest);
++
++	kfree(dest);
++free_cipher:
++	crypto_free_cipher(info_manager->tfm);
++out:
++	return ret;
++}
++#endif
++
++/*
++ * Decrypt example using Python:
++ *
++ * $ adb shell 'echo "01234567890123456789012345678901" > /sys/hwconf/hw_info'
++ * $ adb pull /sys/hwconf/hw_info
++ * 0 KB/s (48 bytes in 0.046s)
++ * $ ./decrypt.py
++ * {
++ *	"display":	{
++ *			"LCD":	"LGD FHD SW43101 VIDEO OLED PANEL"
++ *	}
++ * }
++ *
++ * $ cat decrypt.py
++ * #!/usr/bin/python
++ *
++ * from Crypto.Cipher import AES
++ *
++ * fs = open('./hw_info', 'r+')
++ * key = b'01234567890123456789012345678901'
++ * dec = AES.new(key, AES.MODE_ECB)
++ * ciphertext = fs.read()
++ * print dec.decrypt(ciphertext)
++ * fs.close()
++ *
++ */
++static ssize_t hw_info_show(struct kobject *kobj,
++			    struct kobj_attribute *attr, char *buf)
++{
++#if 0
++	int ret;
++	char *src = {0}; /*cJSON_Print(info_manager->hw_config);*/
++	int i;
++	unsigned int blocksize;
++	char *padding;
++	int blocks = 0;
++
++	if (!strncmp(crypto_key, INIT_KEY, sizeof(crypto_key))) {
++		pr_err("crypto_key == INIT_KEY\n");
++		return 0;
++	}
++
++	/* Allocate transform for AES CRYPTO_ALG_TYPE_BLKCIPHER */
++	info_manager->tfm = crypto_alloc_cipher("aes",
++			CRYPTO_ALG_TYPE_BLKCIPHER, CRYPTO_ALG_ASYNC);
++	if (IS_ERR(info_manager->tfm)) {
++		pr_err("Failed to load transform for aes mode!\n");
++		return 0;
++	}
++
++	pr_debug("%s crypto_key=%s\n", __func__, crypto_key);
++	ret = crypto_cipher_setkey(info_manager->tfm, crypto_key,
++				   sizeof(crypto_key));
++	if (ret) {
++		pr_err("Failed to setkey\n");
++		crypto_free_cipher(info_manager->tfm);
++		return 0;
++	}
++
++	blocksize = crypto_cipher_blocksize(info_manager->tfm);
++	if (!blocksize)
++		return 0;
++
++	padding = kmalloc(blocksize + 1, GFP_KERNEL);
++	if (!padding)
++		return -ENOMEM;
++
++	/* start encrypt */
++	for (i = 0; i < strlen(src); i += blocksize) {
++		memset(padding, 0, blocksize + 1);
++		strlcpy(padding, &src[i], blocksize + 1);
++		crypto_cipher_encrypt_one(info_manager->tfm,
++					  &buf[i], padding);
++		blocks++;
++	}
++
++	kfree(padding);
++	crypto_free_cipher(info_manager->tfm);
++
++#if __HWINFO_DECRYPT_DEBUG__
++	hw_info_decrypt_test(buf, blocks * blocksize);
++#endif
++
++	return blocks * blocksize;
++#else
++	return 0;
++#endif
++}
++
++static ssize_t hw_mon_store(struct kobject *kobj,
++			    struct kobj_attribute *attr, const char *buf,
++			    size_t count)
++{
++	return count;
++}
++
++static ssize_t hw_mon_show(struct kobject *kobj,
++			   struct kobj_attribute *attr, char *buf)
++{
++	mutex_lock(&hw_mon_notifier_lock);
++	raw_notifier_call_chain(&hw_mon_notifier_list,
++					0, NULL);
++	mutex_unlock(&hw_mon_notifier_lock);
++
++	return snprintf(buf, PAGE_SIZE, "%s\n", hw_item_dump());
++}
++
++hwconf_attr(hw_info);
++hwconf_attr(hw_mon);
++
++static struct attribute *g[] = {
++	&hw_info_attr.attr,
++	&hw_mon_attr.attr,
++	NULL,
++};
++
++static struct attribute_group attr_group = {
++	.attrs = g,
++};
++
++static int hwconf_debugfs_get(void *data, u64 *val)
++{
++	*val = 0;
++	return 0;
++}
++
++static int hwconf_debugfs_set(void *data, u64 val)
++{
++	if (val == 1) {
++		register_hw_component_info("debugfs_hwconf");
++		add_hw_component_info("debugfs_hwconf", "key1", "value1");
++
++		register_hw_monitor_info("debugfs_hwmon");
++		add_hw_monitor_info("debugfs_hwmon", "key2", "value2");
++	} else if (val == 2) {
++		update_hw_monitor_info("debugfs_hwmon", "key2", "value3");
++	} else if (val == 3) {
++		unregister_hw_component_info("debugfs_hwconf");
++		unregister_hw_monitor_info("debugfs_hwmon");
++	}
++	return 0;
++}
++DEFINE_SIMPLE_ATTRIBUTE(hwconf_check_fops, hwconf_debugfs_get,
++	hwconf_debugfs_set, "%llu\n");
++
++int hw_monitor_notifier_register(struct notifier_block *nb)
++{
++	int ret;
++
++	if (!nb || !info_manager->hw_mon_inited)
++		return -EINVAL;
++
++	mutex_lock(&hw_mon_notifier_lock);
++	ret = raw_notifier_chain_register(&hw_mon_notifier_list, nb);
++	if (info_manager->hw_mon_inited)
++		nb->notifier_call(nb, 0, NULL);
++	mutex_unlock(&hw_mon_notifier_lock);
++	return ret;
++}
++EXPORT_SYMBOL(hw_monitor_notifier_register);
++
++int hw_monitor_notifier_unregister(struct notifier_block *nb)
++{
++	int ret;
++
++	if (!nb || !info_manager->hw_mon_inited)
++		return -EINVAL;
++
++	mutex_lock(&hw_mon_notifier_lock);
++	ret = raw_notifier_chain_unregister(&hw_mon_notifier_list, nb);
++	mutex_unlock(&hw_mon_notifier_lock);
++	return ret;
++}
++EXPORT_SYMBOL(hw_monitor_notifier_unregister);
++
++static int __init hwconf_init(void)
++{
++	int ret = -ENOMEM;
++
++	info_manager = kmalloc(sizeof(struct hw_info_manager), GFP_KERNEL);
++	if (!info_manager)
++		return ret;
++	memset(info_manager, 0, sizeof(struct hw_info_manager));
++
++	print_buf = kmalloc(PAGE_SIZE, GFP_KERNEL);
++	if (!print_buf) {
++		pr_err("hwconf_init: print_buf kmalloc failed\n");
++		goto print_buf_fail;
++	}
++	memset(print_buf, 0, PAGE_SIZE);
++
++	info_manager->hw_monitor = kmalloc(sizeof(hw_item), GFP_KERNEL);
++	if (!info_manager->hw_monitor) {
++		pr_err("hwconf_init: hw_monitor kmalloc failed\n");
++		goto hw_monitor_fail;
++	}
++	memset(info_manager->hw_monitor, 0, sizeof(hw_item));
++
++	info_manager->hwconf_kobj = kobject_create_and_add("hwconf", NULL);
++	if (!info_manager->hwconf_kobj) {
++		pr_err("hwconf_init: subsystem_register failed\n");
++		goto fail;
++	}
++
++	ret = sysfs_create_group(info_manager->hwconf_kobj, &attr_group);
++	if (ret) {
++		pr_err("hwconf_init: subsystem_register failed\n");
++		goto sys_fail;
++	}
++
++	info_manager->hwconf_check = debugfs_create_file("hwconf_check",
++			0644, NULL, NULL, &hwconf_check_fops);
++
++	info_manager->hw_mon_inited = 1;
++
++	return ret;
++
++sys_fail:
++	kobject_del(info_manager->hwconf_kobj);
++fail:
++	hw_item_free(info_manager->hw_monitor);
++hw_monitor_fail:
++	kfree(print_buf);
++print_buf_fail:
++	kfree(info_manager);
++
++	return ret;
++}
++
++static void __exit hwconf_exit(void)
++{
++	hw_item_free(info_manager->hw_monitor);
++
++	if (info_manager->hwconf_kobj) {
++		sysfs_remove_group(info_manager->hwconf_kobj, &attr_group);
++		kobject_del(info_manager->hwconf_kobj);
++	}
++	debugfs_remove(info_manager->hwconf_check);
++	kfree(print_buf);
++	kfree(info_manager);
++}
++
++core_initcall(hwconf_init);
++module_exit(hwconf_exit);
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index a56d546172..6739d6ea89 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -1209,12 +1209,23 @@ static void binder_do_set_priority(struct task_struct *task,
+ 	if (verify && is_rt_policy(policy) && !has_cap_nice) {
+ 		long max_rtprio = task_rlimit(task, RLIMIT_RTPRIO);
+ 
++#ifdef CONFIG_PERF_CRITICAL_RT_TASK
++		if (!task->group_leader->critical_rt_task) {
++			if (max_rtprio == 0) {
++				policy = SCHED_NORMAL;
++				priority = MIN_NICE;
++			} else if (priority > max_rtprio) {
++				priority = max_rtprio;
++			}
++		}
++#else
+ 		if (max_rtprio == 0) {
+ 			policy = SCHED_NORMAL;
+ 			priority = MIN_NICE;
+ 		} else if (priority > max_rtprio) {
+ 			priority = max_rtprio;
+ 		}
++#endif
+ 	}
+ 
+ 	if (verify && is_fair_policy(policy) && !has_cap_nice) {
+@@ -5604,6 +5615,12 @@ static int binder_open(struct inode *nodp, struct file *filp)
+ 		proc->default_priority.prio = NICE_TO_PRIO(0);
+ 	}
+ 
++#ifdef CONFIG_PERF_CRITICAL_RT_TASK
++	if ((strncmp(proc->tsk->comm, "com.miui.home", strlen("com.miui.home")) == 0) ||
++	    (strncmp(proc->tsk->comm, "ndroid.systemui", strlen("ndroid.systemui")) == 0)) {
++		proc->tsk->critical_rt_task = 1;
++	}
++#endif
+ #ifdef CONFIG_SF_BINDER
+ 	if (strncmp(proc->tsk->comm, "surfaceflinger", strlen("surfaceflinger")) == 0)
+ 		proc->tsk->sf_binder_task = 1;
+diff --git a/drivers/char/Kconfig b/drivers/char/Kconfig
+index ab6d190cd2..edbf554d39 100644
+--- a/drivers/char/Kconfig
++++ b/drivers/char/Kconfig
+@@ -661,6 +661,11 @@ config RANDOM_TRUST_BOOTLOADER
+ 	  believe its RNG facilities may be faulty. This may also be configured
+ 	  at boot time with "random.trust_bootloader=on/off".
+ 
++config XLOGCHAR
++	tristate "xlogchar driver"
++	help
++	  Implements Xiaomi xlogchar (/dev/xlog) log driver.
++
+ endmenu
+ 
+ config OKL4_PIPE
+diff --git a/drivers/char/Makefile b/drivers/char/Makefile
+index 28c14cc2ae..131b84c897 100644
+--- a/drivers/char/Makefile
++++ b/drivers/char/Makefile
+@@ -77,3 +77,5 @@ obj-$(CONFIG_VSERVICES_SERIAL_SERVER)	+= vs_serial_server.o
+ CFLAGS_vs_serial_server.o	+= -Werror
+ obj-$(CONFIG_RB5_FAN_CONTROLLER)	+= rb5_fan.o
+ obj-$(CONFIG_RB5_GPIOS_ENABLE)	+= rb5-gpios-enable.o
++
++obj-$(CONFIG_XLOGCHAR)		+= xlogchar.o
+diff --git a/drivers/char/xlogchar.c b/drivers/char/xlogchar.c
+new file mode 100644
+index 0000000000..0871567902
+--- /dev/null
++++ b/drivers/char/xlogchar.c
+@@ -0,0 +1,265 @@
++/* Copyright (C) 2018 XiaoMi, Inc.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 and
++ * only version 2 as published by the Free Software Foundation.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ */
++
++#include <linux/slab.h>
++#include <linux/init.h>
++#include <linux/module.h>
++#include <linux/cdev.h>
++#include <linux/fs.h>
++#include <linux/device.h>
++#include <linux/delay.h>
++#include <linux/uaccess.h>
++#include <linux/sched.h>
++#include <linux/ratelimit.h>
++#include <asm/current.h>
++#include <asm/div64.h>
++#include <linux/kernel.h>
++#include <linux/atomic.h>
++#include <linux/poll.h>
++#include "xlogchar.h"
++#include <linux/string.h>
++
++static struct xlogchar_dev *xlogdriver;
++
++static int xlogchar_open(struct inode *inode, struct file *file)
++{
++	return 0;
++}
++
++static int xlogchar_close(struct inode *inode, struct file *file)
++{
++	return 0;
++}
++
++static ssize_t xlogchar_read(struct file *file, char __user *buf,
++				size_t count, loff_t *ppos)
++{
++	u64 temp = count;
++	int err;
++	size_t copy_bytes;
++	if (do_div(temp, XLOGPKG_SIZE) || (count > XLOGBUF_SIZE)) {
++		pr_err("xlog: invalide count %zu\n", count);
++		return -EBADMSG;
++	}
++	if (!buf) {
++		pr_err("xlog: bad address from user side\n");
++		return -EFAULT;
++	}
++	mutex_lock(&xlogdriver->xlog_mutex);
++	while ((XLOGBUF_SIZE - xlogdriver->free_size) < count) {
++		mutex_unlock(&xlogdriver->xlog_mutex);
++		pr_info("%s  goint to sleep\n", __func__);
++		err = wait_event_interruptible(xlogdriver->wait_q, (XLOGBUF_SIZE - xlogdriver->free_size) >= count);
++		if (err == -ERESTARTSYS) {
++			return -ERESTARTSYS;
++		}
++		pr_info("%s  wakeup \n", __func__);
++		mutex_lock(&xlogdriver->xlog_mutex);
++	}
++	if (XLOGBUF_SIZE < xlogdriver->readindex + count) {
++		copy_bytes = XLOGBUF_SIZE - xlogdriver->readindex;
++		err = copy_to_user(buf, (void *)(xlogdriver->buf + xlogdriver->readindex), copy_bytes);
++		err = copy_to_user(buf + copy_bytes, (void *)(xlogdriver->buf), count - copy_bytes);
++		xlogdriver->readindex = count - copy_bytes;
++	} else {
++		err = copy_to_user(buf, (void *)(xlogdriver->buf + xlogdriver->readindex), count);
++		xlogdriver->readindex += count;
++	}
++	xlogdriver->free_size += count;
++	mutex_unlock(&xlogdriver->xlog_mutex);
++	return count;
++}
++
++
++static ssize_t xlogchar_write(struct file *file, const char __user *buf,
++			      size_t count, loff_t *ppos)
++{
++	int err = 0;
++	size_t copy_bytes;
++	u64 temp = count;
++	pr_info("%s: count is %zu\n", __func__, count);
++	if (do_div(temp, XLOGPKG_SIZE) || (count > XLOGBUF_SIZE)) {
++		pr_err("xlog: invalide count %zu\n", count);
++		return -EBADMSG;
++	}
++	mutex_lock(&xlogdriver->xlog_mutex);
++	if (xlogdriver->free_size < count) {
++		pr_err("xlog: no more space to write free: %zu, count %zu\n", xlogdriver->free_size, count);
++		mutex_unlock(&xlogdriver->xlog_mutex);
++		return  -EIO;
++	}
++	if (XLOGBUF_SIZE < xlogdriver->writeindex + count) {
++		copy_bytes = XLOGBUF_SIZE - xlogdriver->writeindex;
++		err = copy_from_user(xlogdriver->buf + xlogdriver->writeindex, buf, copy_bytes);
++		err = copy_from_user(xlogdriver->buf, buf + copy_bytes,  count - copy_bytes);
++		xlogdriver->writeindex = count - copy_bytes;
++	} else {
++		err = copy_from_user(xlogdriver->buf + xlogdriver->writeindex, buf, count);
++		xlogdriver->writeindex += count;
++	}
++	xlogdriver->free_size -= count;
++	mutex_unlock(&xlogdriver->xlog_mutex);
++	pr_info("%s  wakeup reader \n", __func__);
++	wake_up_interruptible(&xlogdriver->wait_q);
++	return count;
++}
++
++ssize_t xlogchar_kwrite(const char *buf, size_t count)
++{
++	size_t copy_bytes;
++	u64 temp = count;
++	pr_err("%s start\n", __func__);
++	pr_info("%s: count is %zu\n", __func__, count);
++	if (do_div(temp, XLOGPKG_SIZE) || (count > XLOGBUF_SIZE)) {
++		pr_err("xlog: invalide count %zu\n", count);
++		return -EBADMSG;
++	}
++	mutex_lock(&xlogdriver->xlog_mutex);
++	if (xlogdriver->free_size < count) {
++		pr_err("xlog: no more space to write free: %zu, count %zu\n", xlogdriver->free_size, count);
++		mutex_unlock(&xlogdriver->xlog_mutex);
++		return  -EIO;
++	}
++	if (XLOGBUF_SIZE < xlogdriver->writeindex + count) {
++		copy_bytes = XLOGBUF_SIZE - xlogdriver->writeindex;
++		memcpy(xlogdriver->buf + xlogdriver->writeindex, buf, copy_bytes);
++		memcpy(xlogdriver->buf, buf + copy_bytes,  count - copy_bytes);
++		xlogdriver->writeindex = count - copy_bytes;
++	} else {
++		memcpy(xlogdriver->buf + xlogdriver->writeindex, buf, count);
++		xlogdriver->writeindex += count;
++	}
++	xlogdriver->free_size -= count;
++	mutex_unlock(&xlogdriver->xlog_mutex);
++	pr_info("%s  wakeup reader \n", __func__);
++	wake_up_interruptible(&xlogdriver->wait_q);
++	return count;
++}
++
++EXPORT_SYMBOL(xlogchar_kwrite);
++
++static unsigned int xlogchar_poll(struct file *file, poll_table *wait)
++{
++	int masks = 0;
++
++	return masks;
++}
++
++
++static const struct file_operations xlogcharfops = {
++	.owner = THIS_MODULE,
++	.read = xlogchar_read,
++	.write = xlogchar_write,
++	.poll = xlogchar_poll,
++	.open = xlogchar_open,
++	.release = xlogchar_close
++};
++
++static int xlogchar_setup_cdev(dev_t devno)
++{
++
++	int err;
++
++	cdev_init(xlogdriver->cdev, &xlogcharfops);
++
++	xlogdriver->cdev->owner = THIS_MODULE;
++	xlogdriver->cdev->ops = &xlogcharfops;
++
++	err = cdev_add(xlogdriver->cdev, devno, 1);
++
++	if (err) {
++		pr_info("xlog cdev registration failed !\n");
++		return err;
++	}
++
++	xlogdriver->xlogchar_class = class_create(THIS_MODULE, "xlog");
++
++	if (IS_ERR(xlogdriver->xlogchar_class)) {
++		pr_err("Error creating xlogchar class.\n");
++		return PTR_ERR(xlogdriver->xlogchar_class);
++	}
++
++	xlogdriver->xlog_dev = device_create(xlogdriver->xlogchar_class,
++		NULL, devno, (void *)xlogdriver, "xlog");
++
++	if (!xlogdriver->xlog_dev)
++		return -EIO;
++
++	return 0;
++
++}
++
++static int __init xlogchar_init(void)
++{
++	dev_t dev;
++	int ret;
++
++	pr_info("xlogchar_init\n");
++	ret = 0;
++	xlogdriver = kzalloc(sizeof(struct xlogchar_dev) + 5, GFP_KERNEL);
++	if (!xlogdriver)
++		return -ENOMEM;
++
++	xlogdriver->buf = kzalloc(XLOGBUF_SIZE, GFP_KERNEL);
++	if (!xlogdriver->buf)
++		return -ENOMEM;
++
++	mutex_init(&xlogdriver->xlog_mutex);
++	init_waitqueue_head(&xlogdriver->wait_q);
++
++	xlogdriver->num = 1;
++	xlogdriver->name = ((void *)xlogdriver) + sizeof(struct xlogchar_dev);
++	xlogdriver->free_size = XLOGBUF_SIZE;
++	strlcpy(xlogdriver->name, "xlog", 4);
++	/* Get major number from kernel and initialize */
++	ret = alloc_chrdev_region(&dev, xlogdriver->minor_start,
++				    xlogdriver->num, xlogdriver->name);
++	if (!ret) {
++		xlogdriver->major = MAJOR(dev);
++		xlogdriver->minor_start = MINOR(dev);
++	} else {
++		pr_err("xlog: Major number not allocated\n");
++		return ret;
++	}
++	xlogdriver->cdev = cdev_alloc();
++	ret = xlogchar_setup_cdev(dev);
++	if (ret)
++		pr_err("xlogchar_setup_cdev failed\n");
++
++	pr_info("xlogchar_init done\n");
++
++	return ret;
++}
++
++static void xlogchar_exit(void)
++{
++	if (xlogdriver) {
++		kfree(xlogdriver->buf);
++		if (xlogdriver->cdev) {
++			/* TODO - Check if device exists before deleting */
++			device_destroy(xlogdriver->xlogchar_class,
++				       MKDEV(xlogdriver->major,
++					     xlogdriver->minor_start));
++			cdev_del(xlogdriver->cdev);
++		}
++		if (!IS_ERR(xlogdriver->xlogchar_class))
++			class_destroy(xlogdriver->xlogchar_class);
++		kfree(xlogdriver);
++	}
++	pr_info("done xlogchar exit\n");
++}
++
++core_initcall(xlogchar_init);
++module_exit(xlogchar_exit);
++
++MODULE_DESCRIPTION("Xlog Char Driver");
++MODULE_LICENSE("GPL v2");
+diff --git a/drivers/char/xlogchar.h b/drivers/char/xlogchar.h
+new file mode 100644
+index 0000000000..0aa5542ea4
+--- /dev/null
++++ b/drivers/char/xlogchar.h
+@@ -0,0 +1,40 @@
++/* Copyright (C) 2018 XiaoMi, Inc.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 and
++ * only version 2 as published by the Free Software Foundation.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ */
++
++#ifndef XLOGCHAR_H
++#define XLOGCHAR_H
++
++/* xlog alloc 1M bytes buffer used for audio event,
++ * and use the ping pong buffer for write and read
++ */
++
++#define XLOGBUF_SIZE (1024*1024)
++#define XLOGPKG_SIZE 512
++#define XLOGPKG_NUM (XLOGBUF_SIZE/XLOGPKG_SIZE)
++struct xlogchar_dev {
++	/* State for the char driver */
++	unsigned int major;
++	unsigned int minor_start;
++	int num;
++	struct cdev *cdev;
++	char *name;
++	size_t readindex;
++	size_t writeindex;
++	size_t  free_size;
++	struct class *xlogchar_class;
++	struct device *xlog_dev;
++	struct mutex xlog_mutex;
++	wait_queue_head_t wait_q;
++	char *buf;
++};
++
++#endif
+diff --git a/drivers/input/misc/qpnp-power-on.c b/drivers/input/misc/qpnp-power-on.c
+index 56918e9ef7..e5ae33c34f 100644
+--- a/drivers/input/misc/qpnp-power-on.c
++++ b/drivers/input/misc/qpnp-power-on.c
+@@ -57,6 +57,8 @@
+ 	((pon)->base + PON_OFFSET((pon)->subtype, 0x8, 0xC0))
+ #define QPNP_PON_WARM_RESET_REASON1(pon) \
+ 	((pon)->base + PON_OFFSET((pon)->subtype, 0xA, 0xC2))
++#define QPNP_PON_SET_PS_HOLD			0x2
++#define QPNP_PON_SET_POWER_KEY			0x80
+ #define QPNP_POFF_REASON1(pon) \
+ 	((pon)->base + PON_OFFSET((pon)->subtype, 0xC, 0xC5))
+ #define QPNP_PON_WARM_RESET_REASON2(pon)	((pon)->base + 0xB)
+@@ -779,6 +781,50 @@ int qpnp_pon_is_warm_reset(void)
+ }
+ EXPORT_SYMBOL(qpnp_pon_is_warm_reset);
+ 
++int qpnp_pon_is_ps_hold_reset(void)
++{
++	struct qpnp_pon *pon = sys_reset_dev;
++	int rc;
++	int reg = 0;
++
++	if (!pon)
++		return 0;
++
++	rc = regmap_read(pon->regmap, QPNP_POFF_REASON1(pon), &reg);
++	if (rc) {
++		dev_err(pon->dev, "Unable to read addr=%x, rc(%d)\n",
++			QPNP_POFF_REASON1(pon), rc);
++		return 0;
++	}
++
++	if (reg & QPNP_PON_SET_PS_HOLD)
++		return 1;
++	return 0;
++}
++EXPORT_SYMBOL(qpnp_pon_is_ps_hold_reset);
++
++int qpnp_pon_is_lpk(void)
++{
++	struct qpnp_pon *pon = sys_reset_dev;
++	int rc;
++	int reg = 0;
++
++	if (!pon)
++		return 0;
++
++	rc = regmap_read(pon->regmap, QPNP_POFF_REASON1(pon), &reg);
++	if (rc) {
++		dev_err(pon->dev, "Unable to read addr=%x, rc(%d)\n",
++			QPNP_POFF_REASON1(pon), rc);
++		return 0;
++	}
++
++	if (reg & QPNP_PON_SET_POWER_KEY)
++		return 1;
++	return 0;
++}
++EXPORT_SYMBOL(qpnp_pon_is_lpk);
++
+ /**
+  * qpnp_pon_wd_config() - configure the watch dog behavior for warm reset
+  * @enable: to enable or disable the PON watch dog
+diff --git a/drivers/video/backlight/Kconfig b/drivers/video/backlight/Kconfig
+index d25dad9eec..f741d3ffe1 100644
+--- a/drivers/video/backlight/Kconfig
++++ b/drivers/video/backlight/Kconfig
+@@ -502,6 +502,12 @@ config BACKLIGHT_DUALKTZ8866
+ 	help
+ 	  If you have a KTZ8866 say Y to enable the backlight driver.
+ 
++config THERMAL_DIMMING
++	bool "thermal dimming enabled"
++	default n
++	help
++	  Support for Xiaomi thermal backlight dimming notifications.
++
+ endif # BACKLIGHT_CLASS_DEVICE
+ 
+ endif # BACKLIGHT_LCD_SUPPORT
+diff --git a/fs/proc/base.c b/fs/proc/base.c
+index 05879da0af..8dd08e8fcf 100644
+--- a/fs/proc/base.c
++++ b/fs/proc/base.c
+@@ -3399,6 +3399,168 @@ static int proc_pid_personality(struct seq_file *m, struct pid_namespace *ns,
+ 	return err;
+ }
+ 
++#ifdef CONFIG_PERF_CRITICAL_RT_TASK
++static int critical_rt_task_show(struct seq_file *m, void *v)
++{
++	struct inode *inode = m->private;
++	struct task_struct *p;
++	int err = 0;
++
++	p = get_proc_task(inode);
++	if (!p)
++		return -ESRCH;
++
++	if (p != current) {
++		if (!capable(CAP_SYS_NICE)) {
++			err = -EPERM;
++			goto out;
++		}
++		err = security_task_getscheduler(p);
++		if (err)
++			goto out;
++	}
++
++	task_lock(p);
++	seq_printf(m, "%u\n", p->critical_rt_task);
++	task_unlock(p);
++
++out:
++	put_task_struct(p);
++	return err;
++}
++
++static int critical_rt_task_open(struct inode *inode, struct file *filp)
++{
++	return single_open(filp, critical_rt_task_show, inode);
++}
++
++static ssize_t critical_rt_task_write(struct file *file, const char __user *buf,
++				      size_t count, loff_t *offset)
++{
++	struct inode *inode = file_inode(file);
++	struct task_struct *p;
++	unsigned int critical_rt_task;
++	int err;
++
++	err = kstrtouint_from_user(buf, count, 10, &critical_rt_task);
++	if (err < 0)
++		return err;
++
++	p = get_proc_task(inode);
++	if (!p)
++		return -ESRCH;
++
++	if (p != current) {
++		if (!capable(CAP_SYS_NICE)) {
++			count = -EPERM;
++			goto out;
++		}
++		err = security_task_setscheduler(p);
++		if (err) {
++			count = err;
++			goto out;
++		}
++	}
++
++	task_lock(p);
++	p->critical_rt_task = critical_rt_task;
++	task_unlock(p);
++
++out:
++	put_task_struct(p);
++	return count;
++}
++
++static const struct file_operations proc_pid_set_critical_rt_task_operations = {
++	.open		= critical_rt_task_open,
++	.read		= seq_read,
++	.write		= critical_rt_task_write,
++	.llseek		= seq_lseek,
++	.release	= single_release,
++};
++#endif
++
++#ifdef CONFIG_SF_BINDER
++static int sf_binder_task_show(struct seq_file *m, void *v)
++{
++	struct inode *inode = m->private;
++	struct task_struct *p;
++	int err = 0;
++
++	p = get_proc_task(inode);
++	if (!p)
++		return -ESRCH;
++
++	if (p != current) {
++		if (!capable(CAP_SYS_NICE)) {
++			err = -EPERM;
++			goto out;
++		}
++		err = security_task_getscheduler(p);
++		if (err)
++			goto out;
++	}
++
++	task_lock(p);
++	seq_printf(m, "%u\n", p->sf_binder_task);
++	task_unlock(p);
++
++out:
++	put_task_struct(p);
++	return err;
++}
++
++static int sf_binder_task_open(struct inode *inode, struct file *filp)
++{
++	return single_open(filp, sf_binder_task_show, inode);
++}
++
++static ssize_t sf_binder_task_write(struct file *file, const char __user *buf,
++				    size_t count, loff_t *offset)
++{
++	struct inode *inode = file_inode(file);
++	struct task_struct *p;
++	unsigned int sf_binder_task;
++	int err;
++
++	err = kstrtouint_from_user(buf, count, 10, &sf_binder_task);
++	if (err < 0)
++		return err;
++
++	p = get_proc_task(inode);
++	if (!p)
++		return -ESRCH;
++
++	if (p != current) {
++		if (!capable(CAP_SYS_NICE)) {
++			count = -EPERM;
++			goto out;
++		}
++		err = security_task_setscheduler(p);
++		if (err) {
++			count = err;
++			goto out;
++		}
++	}
++
++	task_lock(p);
++	p->sf_binder_task = sf_binder_task;
++	task_unlock(p);
++
++out:
++	put_task_struct(p);
++	return count;
++}
++
++static const struct file_operations proc_pid_set_sf_binder_task_operations = {
++	.open		= sf_binder_task_open,
++	.read		= seq_read,
++	.write		= sf_binder_task_write,
++	.llseek		= seq_lseek,
++	.release	= single_release,
++};
++#endif
++
+ #ifdef CONFIG_LIVEPATCH
+ static int proc_pid_patch_state(struct seq_file *m, struct pid_namespace *ns,
+ 				struct pid *pid, struct task_struct *task)
+@@ -3523,6 +3685,12 @@ static const struct pid_entry tgid_base_stuff[] = {
+ 	REG("timers",	  S_IRUGO, proc_timers_operations),
+ #endif
+ 	REG("timerslack_ns", S_IRUGO|S_IWUGO, proc_pid_set_timerslack_ns_operations),
++#ifdef CONFIG_PERF_CRITICAL_RT_TASK
++	REG("critical_rt_task", S_IRUGO|S_IWUGO, proc_pid_set_critical_rt_task_operations),
++#endif
++#ifdef CONFIG_SF_BINDER
++	REG("sf_binder_task", S_IRUGO|S_IWUGO, proc_pid_set_sf_binder_task_operations),
++#endif
+ #ifdef CONFIG_LIVEPATCH
+ 	ONE("patch_state",  S_IRUSR, proc_pid_patch_state),
+ #endif
+diff --git a/include/linux/input/qpnp-power-on.h b/include/linux/input/qpnp-power-on.h
+index 545955b949..ab639164c7 100644
+--- a/include/linux/input/qpnp-power-on.h
++++ b/include/linux/input/qpnp-power-on.h
+@@ -61,6 +61,8 @@ enum pon_restart_reason {
+ #ifdef CONFIG_INPUT_QPNP_POWER_ON
+ int qpnp_pon_system_pwr_off(enum pon_power_off_type type);
+ int qpnp_pon_is_warm_reset(void);
++int qpnp_pon_is_lpk(void);
++int qpnp_pon_is_ps_hold_reset(void);
+ int qpnp_pon_trigger_config(enum pon_trigger_source pon_src, bool enable);
+ int qpnp_pon_wd_config(bool enable);
+ int qpnp_pon_set_restart_reason(enum pon_restart_reason reason);
+@@ -78,6 +80,14 @@ static inline int qpnp_pon_is_warm_reset(void)
+ {
+ 	return -ENODEV;
+ }
++static inline int qpnp_pon_is_lpk(void)
++{
++	return 0;
++}
++static inline int qpnp_pon_is_ps_hold_reset(void)
++{
++	return 0;
++}
+ 
+ static inline int qpnp_pon_trigger_config(enum pon_trigger_source pon_src,
+ 							bool enable)
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index 43fffae0e0..7a72df1705 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1536,6 +1536,9 @@ struct task_struct {
+ 	 * New fields for task_struct should be added above here, so that
+ 	 * they are included in the randomized portion of task_struct.
+ 	 */
++#ifdef CONFIG_PERF_CRITICAL_RT_TASK
++	unsigned int			critical_rt_task;
++#endif
+ #ifdef CONFIG_SF_BINDER
+ 	unsigned int			sf_binder_task;
+ #endif
+diff --git a/init/Kconfig b/init/Kconfig
+index 3fb18ade4d..22370db0bc 100644
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -2321,6 +2321,13 @@ config ARCH_HAS_SYSCALL_WRAPPER
+ 
+ source "init/Kconfig.gki"
+ 
++config PERF_CRITICAL_RT_TASK
++	bool "Support Xiaomi critical RT task binder inheritance"
++	default n
++	help
++	  Allow critical UI processes (com.miui.home, systemui) to inherit RT
++	  priority across Binder transactions and expose /proc/<pid>/critical_rt_task.
++
+ config SF_BINDER
+ 	bool "Preserve SurfaceFlinger priority in binder"
+ 	default y
+diff --git a/kernel/fork.c b/kernel/fork.c
+index cf3d712d65..978bcfafb2 100644
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -2423,6 +2423,9 @@ long _do_fork(struct kernel_clone_args *args)
+ 		get_task_struct(p);
+ 	}
+ 
++#ifdef CONFIG_PERF_CRITICAL_RT_TASK
++	p->critical_rt_task = 0;
++#endif
+ #ifdef CONFIG_SF_BINDER
+ 	p->sf_binder_task = 0;
+ #endif
+-- 
+2.47.3
+

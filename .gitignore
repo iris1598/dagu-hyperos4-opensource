@@ -1,0 +1,9 @@
+aidl_bridges/bin/
+aidl_bridges/lib64/
+*.o
+*.ko
+*.img
+*.apk
+*.jks
+.DS_Store
+Thumbs.db

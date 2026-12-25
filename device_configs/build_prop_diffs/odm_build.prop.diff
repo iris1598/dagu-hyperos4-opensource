@@ -1,0 +1,9 @@
+--- a/odm_build.prop
++++ b/odm_build.prop
+@@ -26,4 +26,5 @@
+ # ADDITIONAL ODM BUILD PROPERTIES
+ #
+ ro.vendor.qti.va_odm.support=1
+-
++# HyperOS 4 MSLG PC App Engine (CAJViewer PC / WPS Office PC / ZWCAD PC)
++ro.vendor.mslg.rootfs.version=rootfs-26.04.02.tgz

@@ -1,0 +1,105 @@
+From 1124178a72e0bdf9276608f4bf4f0d35a4913e84 Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sun, 20 Dec 2026 18:52:22 +0800
+Subject: [PATCH 10/14] dagu: Support both MILLET netlink 29 (HyperOS 2) and 31
+ (Android 17) + qca6390 wlan_mac.bin fallback
+
+---
+ .../qcacld-3.0/core/hdd/src/wlan_hdd_cfg.c    |  5 +-
+ drivers/xiaomi/millet/millet_core.c           | 46 +++++++++++++++----
+ 2 files changed, 42 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg.c b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg.c
+index 68f9492dff..6a461e1fbe 100644
+--- a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg.c
++++ b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg.c
+@@ -240,7 +240,10 @@ QDF_STATUS hdd_update_mac_config(struct hdd_context *hdd_ctx)
+ 	QDF_STATUS qdf_status = QDF_STATUS_SUCCESS;
+ 
+ 	memset(mac_table, 0, sizeof(mac_table));
+-	status = request_firmware(&fw, WLAN_MAC_FILE, hdd_ctx->parent_dev);
++	status = request_firmware(&fw, "wlan/qca_cld/qca6390/wlan_mac.bin",
++				  hdd_ctx->parent_dev);
++	if (status)
++		status = request_firmware(&fw, WLAN_MAC_FILE, hdd_ctx->parent_dev);
+ 	if (status) {
+ 		/*
+ 		 * request_firmware "fails" if the file is not found, which is a
+diff --git a/drivers/xiaomi/millet/millet_core.c b/drivers/xiaomi/millet/millet_core.c
+index 7452b3a49c..f5c53e7176 100644
+--- a/drivers/xiaomi/millet/millet_core.c
++++ b/drivers/xiaomi/millet/millet_core.c
+@@ -520,22 +520,47 @@ int init_millet_subsystem(int type)
+ EXPORT_SYMBOL_GPL(init_millet_subsystem);
+ 
+ 
++#define NETLINK_MILLET_LEGACY 29
++static struct sock *millet_nl_sock_29;
++static struct sock *millet_nl_sock_31;
++
++static void recv_handler_29(struct sk_buff *skb)
++{
++	if (millet_nl_sock_29)
++		millet_sk.sock = millet_nl_sock_29;
++	recv_handler(skb);
++}
++
++static void recv_handler_31(struct sk_buff *skb)
++{
++	if (millet_nl_sock_31)
++		millet_sk.sock = millet_nl_sock_31;
++	recv_handler(skb);
++}
++
+ static int __init millet_init(void)
+ {
+ 	int ret = RET_ERR;
+ 	struct proc_dir_entry *millet_stat_entry = NULL;
+ 	struct proc_dir_entry *millet_version_entry = NULL;
+ 
+-	struct netlink_kernel_cfg cfg = {
+-		.input = recv_handler,
++	struct netlink_kernel_cfg cfg_29 = {
++		.input = recv_handler_29,
++	};
++	struct netlink_kernel_cfg cfg_31 = {
++		.input = recv_handler_31,
+ 	};
+ 
+ 	hash_init(core_uid_hashtable);
+ 	hash_init(uid_rec_hashtable);
+ 
+-	pr_err("enter millet_init func!\n");
+-	millet_sk.sock =
+-		netlink_kernel_create(&init_net, NETLINK_MILLET, &cfg);
++	pr_info("enter millet_init func (dual netlink %d & %d)!\n",
++		NETLINK_MILLET_LEGACY, NETLINK_MILLET);
++	millet_nl_sock_31 =
++		netlink_kernel_create(&init_net, NETLINK_MILLET, &cfg_31);
++	millet_nl_sock_29 =
++		netlink_kernel_create(&init_net, NETLINK_MILLET_LEGACY, &cfg_29);
++	millet_sk.sock = millet_nl_sock_31 ? millet_nl_sock_31 : millet_nl_sock_29;
+ 	if (!millet_sk.sock) {
+ 		pr_err("%s: create socket error!\n", __func__);
+ 		return ret;
+@@ -569,9 +594,14 @@ static void __exit millet_exit(void)
+ 		remove_proc_entry("millet", NULL);
+ 	}
+ 
+-	if (millet_sk.sock) {
+-		netlink_kernel_release(millet_sk.sock);
+-		millet_sk.sock = NULL;
++	millet_sk.sock = NULL;
++	if (millet_nl_sock_31) {
++		netlink_kernel_release(millet_nl_sock_31);
++		millet_nl_sock_31 = NULL;
++	}
++	if (millet_nl_sock_29) {
++		netlink_kernel_release(millet_nl_sock_29);
++		millet_nl_sock_29 = NULL;
+ 	}
+ 
+ 	uid_rec_hash_clear();
+-- 
+2.47.3
+

@@ -1,0 +1,28 @@
+From 7901c43798bd9cd3a3f674fb168bc9beadd9043f Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sun, 20 Dec 2026 17:49:15 +0800
+Subject: [PATCH 08/14] qcacld-3.0: Try wlan/qca_cld/qca6390/WCNSS_qcom_cfg.ini
+ first for stock HyperOS vendor compatibility
+
+---
+ drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_main.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_main.c b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_main.c
+index 627ea453d3..3b8720754f 100644
+--- a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_main.c
++++ b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_main.c
+@@ -11849,7 +11849,9 @@ struct hdd_context *hdd_context_create(struct device *dev)
+ 		goto err_free_hdd_context;
+ 	}
+ 
+-	status = cfg_parse(WLAN_INI_FILE);
++	status = cfg_parse("wlan/qca_cld/qca6390/WCNSS_qcom_cfg.ini");
++	if (QDF_IS_STATUS_ERROR(status))
++		status = cfg_parse(WLAN_INI_FILE);
+ 	if (QDF_IS_STATUS_ERROR(status)) {
+ 		hdd_err("Failed to parse cfg %s; status:%d\n",
+ 			WLAN_INI_FILE, status);
+-- 
+2.47.3
+

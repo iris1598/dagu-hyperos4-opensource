@@ -1,0 +1,46 @@
+From 5d96a29a3c6c646ff51003e7caa03662511e75aa Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sat, 19 Dec 2026 23:10:05 +0800
+Subject: [PATCH 05/14] dagu: Disable LTO/CFI/SCS to stay under 64MiB ABL Image
+ limit and guard early millet_sendto_user
+
+---
+ .../configs/vendor/xiaomi/dagu-a17-hyperos.config      | 10 ++++++++++
+ drivers/xiaomi/millet/millet_core.c                    |  3 +++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 69c5677bd5..35830d806e 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -69,3 +69,13 @@ CONFIG_MILLET_BINDER=y
+ CONFIG_MILLET_BINDER_GKI=y
+ CONFIG_MILLET_PKG=y
+ CONFIG_MILLET_HS=y
++
++# Boot stability on SM8250 ABL & dagu vendor drivers (matches stock OS2 & ref port):
++# - Keeps uncompressed ARM64 Image img_size strictly under 64 MiB (0x4000000) ABL limit
++# - Avoids strict Clang 19 CFI traps in dagu vendor drivers (himax kallsyms, charger, millet)
++CONFIG_LTO_NONE=y
++CONFIG_LTO_CLANG=n
++CONFIG_CFI_CLANG=n
++CONFIG_CFI_CLANG_SHADOW=n
++CONFIG_SHADOW_CALL_STACK=n
++CONFIG_DEBUG_INFO=n
+diff --git a/drivers/xiaomi/millet/millet_core.c b/drivers/xiaomi/millet/millet_core.c
+index 5d539711a5..f77db905a7 100644
+--- a/drivers/xiaomi/millet/millet_core.c
++++ b/drivers/xiaomi/millet/millet_core.c
+@@ -125,6 +125,9 @@ int millet_sendto_user(struct task_struct *tsk,
+ 	struct millet_data *payload = NULL;
+ 	struct timespec64 ts;
+ 
++	if (!sk || !sk->sock)
++		return RET_ERR;
++
+ 	if (!data || !MSG_VALID(data->msg_type)) {
+ 		pr_err("%s:msg or  msg type is invalid! %d\n",
+ 		       __func__, data->msg_type);
+-- 
+2.47.3
+

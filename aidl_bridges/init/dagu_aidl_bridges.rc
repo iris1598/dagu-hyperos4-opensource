@@ -1,0 +1,198 @@
+# Auto-generated AIDL bridge init services for Xiaomi Pad 5 Pro 12.4 (dagu) -> HyperOS 4 (Android 17)
+
+service vendor.boot-aidl-bridge /vendor/bin/hw/android.hardware.boot-service.bridge
+    interface aidl android.hardware.boot.IBootControl/default
+    class early_hal
+    user root
+    group root
+    seclabel u:r:hal_bootctl_default:s0
+
+service vendor.health-aidl-bridge /vendor/bin/hw/android.hardware.health-service.bridge
+    interface aidl android.hardware.health.IHealth/default
+    class early_hal
+    user system
+    group system
+    seclabel u:r:hal_health_default:s0
+
+service vendor.power-aidl-bridge /vendor/bin/hw/android.hardware.power-service.bridge
+    interface aidl android.hardware.power.IPower/default
+    class early_hal
+    user root
+    group system
+    seclabel u:r:hal_power_default:s0
+
+service vendor.misys-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.misys-service.bridge
+    interface aidl vendor.xiaomi.hardware.misys.common.IMiSysImpl/default
+    interface aidl vendor.xiaomi.hardware.misys.core.IMiSysCore/default
+    class early_hal
+    user root
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.memtrack-aidl-bridge /vendor/bin/hw/android.hardware.memtrack-service.bridge
+    interface aidl android.hardware.memtrack.IMemtrack/default
+    class hal
+    user system
+    group system
+    seclabel u:r:hal_memtrack_default:s0
+
+service vendor.dumpstate-aidl-bridge /vendor/bin/hw/android.hardware.dumpstate-service.bridge
+    interface aidl android.hardware.dumpstate.IDumpstateDevice/default
+    class hal
+    user system
+    group system
+    seclabel u:r:hal_dumpstate_default:s0
+
+service vendor.uniperf-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.uniperf-service.bridge
+    interface aidl vendor.xiaomi.hardware.uniperf.IUniperf/default
+    class hal
+    user root
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.mihwcextension-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.display.mihwcextension-service.bridge
+    interface aidl vendor.xiaomi.hardware.display.mihwcextension.IMiHwcExtension/default
+    class hal
+    user system
+    group graphics system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.displayfeature-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.displayfeature_aidl-service.bridge
+    interface aidl vendor.xiaomi.hardware.displayfeature_aidl.IDisplayFeature/default
+    class hal
+    user system
+    group graphics system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.touchfeature-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hw.touchfeature-service.bridge
+    interface aidl vendor.xiaomi.hw.touchfeature.ITouchFeature/default
+    class hal
+    user system
+    group system input
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.micharge-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.micharge-service.bridge
+    interface aidl vendor.xiaomi.hardware.micharge.IMiCharge/default
+    class hal
+    user root
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.perf2-aidl-bridge /vendor/bin/hw/vendor.qti.hardware.perf2-service.bridge
+    interface aidl vendor.qti.hardware.perf2.IPerf/default
+    class hal
+    user root
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.displayconfig-aidl-bridge /vendor/bin/hw/vendor.qti.hardware.display.config-service.bridge
+    interface aidl vendor.qti.hardware.display.config.IDisplayConfig/default
+    class hal
+    user system
+    group graphics system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.dolby-dms-aidl-bridge /vendor/bin/hw/vendor.dolby.dms-service.bridge
+    interface aidl vendor.dolby.dms.IDms/default
+    class hal
+    user media
+    group audio system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.kbdnanoapp-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.keyboardnanoapp_aidl-service.bridge
+    interface aidl vendor.xiaomi.hardware.keyboardnanoapp_aidl.IKeyboardNanoapp_aidl/default
+    class hal
+    user system
+    group system input
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.citsensor-aidl-bridge /vendor/bin/hw/vendor.xiaomi.sensor.citsensorservice-service.bridge
+    interface aidl vendor.xiaomi.sensor.citsensorservice.ICitSensorService/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.sensorscal-aidl-bridge /vendor/bin/hw/vendor.qti.hardware.sensorscalibrate-service.bridge
+    interface aidl vendor.qti.hardware.sensorscalibrate.ISensorsCalibrate/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.alarm-aidl-bridge /vendor/bin/hw/vendor.qti.hardware.alarm-service.bridge
+    interface aidl vendor.qti.hardware.alarm.IAlarm/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.qccvndhal-aidl-bridge /vendor/bin/hw/vendor.qti.qccvndhal_aidl-service.bridge
+    interface aidl vendor.qti.qccvndhal_aidl.IQccvndhal/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.svctracker-aidl-bridge /vendor/bin/hw/vendor.qti.hardware.servicetrackeraidl-service.bridge
+    interface aidl vendor.qti.hardware.servicetrackeraidl.IServicetracker/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.soter-aidl-bridge /vendor/bin/hw/vendor.qti.hardware.soter-service.bridge
+    interface aidl vendor.qti.hardware.soter.ISoter/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.sla-aidl-bridge /vendor/bin/hw/vendor.qti.sla.service-service.bridge
+    interface aidl vendor.qti.sla.service.ISlaAIDLService/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.tidaservice-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.aidl.tidaservice-service.bridge
+    interface aidl vendor.xiaomi.hardware.aidl.tidaservice.ITidaService/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.midevauth-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.aidl.midevauth-service.bridge
+    interface aidl vendor.xiaomi.hardware.aidl.midevauth.IMidevauthService/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.mlipay-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.mlipay-service.bridge
+    interface aidl vendor.xiaomi.hardware.mlipay.IMlipayService/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.mfidoca-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.mfidoca-service.bridge
+    interface aidl vendor.xiaomi.hardware.mfidoca.IFidoService/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.mtdservice-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.aidl.mtdservice-service.bridge
+    interface aidl vendor.xiaomi.hardware.aidl.mtdservice.IMTService/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0
+
+service vendor.blackbox-aidl-bridge /vendor/bin/hw/vendor.xiaomi.hardware.blackbox-service.bridge
+    interface aidl vendor.xiaomi.hardware.blackbox.IBlackboxImpl/default
+    class hal
+    user system
+    group system
+    seclabel u:r:dagu_aidl_bridge:s0

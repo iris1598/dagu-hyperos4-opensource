@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <item type="dimen" name="config_ScreenRotAnimResponseLong">0.75</item>
+    <item type="dimen" name="config_ScreenRotAnimResponseShort">0.66</item>
+    <item type="dimen" name="config_ScreenRotAnimScale">0.9</item>
+    <item type="dimen" name="config_screenBrightnessDimFloat">0.00342131</item>
+    <item type="dimen" name="config_screenBrightnessSettingDefaultFloat">0.14956012</item>
+    <item type="dimen" name="config_screenBrightnessSettingMaximumFloat">1.0</item>
+    <item type="dimen" name="config_screenBrightnessSettingMinimumFloat">0.00342131</item>
+<item type="dimen" name="config_brightnessRampRateFast">0.415903</item>
+</resources>

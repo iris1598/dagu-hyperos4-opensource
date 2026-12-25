@@ -1,0 +1,492 @@
+<?xml version="1.0" encoding="utf-8"?>
+<sample_model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="cpu">
+            <cofficients category="policy0">
+                <cofficient name="0" value="6000" />
+                <cofficient name="300000" value="112343" />
+                <cofficient name="403200" value="118503" />
+                <cofficient name="518400" value="118580" />
+                <cofficient name="614400" value="119658" />
+                <cofficient name="691200" value="123123" />
+                <cofficient name="787200" value="128744" />
+                <cofficient name="883200" value="130630" />
+                <cofficient name="979200" value="138754" />
+                <cofficient name="1075200" value="144028" />
+                <cofficient name="1171200" value="150574" />
+                <cofficient name="1248000" value="153962" />
+                <cofficient name="1344000" value="158774" />
+                <cofficient name="1420800" value="164549" />
+                <cofficient name="1516800" value="174713" />
+                <cofficient name="1612800" value="184376" />
+                <cofficient name="1708800" value="195195" />
+                <cofficient name="1804800" value="212212" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="cpu">
+            <cofficients category="policy4">
+                <cofficient name="0" value="8000" />
+                <cofficient name="710400" value="260645" />
+                <cofficient name="825600" value="293832" />
+                <cofficient name="940800" value="329522" />
+                <cofficient name="1056000" value="373412" />
+                <cofficient name="1171200" value="405136" />
+                <cofficient name="1286400" value="446176" />
+                <cofficient name="1382400" value="473588" />
+                <cofficient name="1478400" value="534110" />
+                <cofficient name="1574400" value="558366" />
+                <cofficient name="1670400" value="599098" />
+                <cofficient name="1766400" value="643990" />
+                <cofficient name="1862400" value="770578" />
+                <cofficient name="1958400" value="856394" />
+                <cofficient name="2054400" value="920266" />
+                <cofficient name="2150400" value="1027257" />
+                <cofficient name="2246400" value="1108877" />
+                <cofficient name="2342400" value="1218833" />
+                <cofficient name="2419200" value="1316392" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="cpu">
+            <cofficients category="policy7">
+                <cofficient name="0" value="10000" />
+                <cofficient name="844800" value="302302" />
+                <cofficient name="960000" value="303457" />
+                <cofficient name="1075200" value="376184" />
+                <cofficient name="1190400" value="414722" />
+                <cofficient name="1305600" value="457726" />
+                <cofficient name="1401600" value="505351" />
+                <cofficient name="1516800" value="547124" />
+                <cofficient name="1632000" value="602756" />
+                <cofficient name="1747200" value="660776" />
+                <cofficient name="1862400" value="720450" />
+                <cofficient name="1977600" value="841764" />
+                <cofficient name="2073600" value="916646" />
+                <cofficient name="2169600" value="1090782" />
+                <cofficient name="2265600" value="1128782" />
+                <cofficient name="2361600" value="1182643" />
+                <cofficient name="2457600" value="1304380" />
+                <cofficient name="2553600" value="1443866" />
+                <cofficient name="2649600" value="1597096" />
+                <cofficient name="2745600" value="1768190" />
+                <cofficient name="2841600" value="2081579" />
+                <cofficient name="3187200" value="2087662" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="arg2" batch="default" module="modem">
+            <cofficients category="default">
+                <cofficient name="activeBasePower" value="18730" />
+                <cofficient name="txSpeedPara" value="0" />
+                <cofficient name="txBasePower" value="248460" />
+                <cofficient name="rxSpeedPara" value="8090" />
+                <cofficient name="rxBasePower" value="325590" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_modeFps_0">
+                <cofficient name="1_15" value="267.47" />
+                <cofficient name="1_30" value="383.912" />
+                <cofficient name="3_30" value="383.912" />
+                <cofficient name="4_30" value="383.912" />
+                <cofficient name="8_30" value="383.912" />
+                <cofficient name="15_30" value="383.912" />
+                <cofficient name="17_30" value="383.912" />
+                <cofficient name="18_30" value="383.912" />
+                <cofficient name="20_30" value="383.912" />
+                <cofficient name="22_30" value="383.912" />
+                <cofficient name="2_30" value="357.425" />
+                <cofficient name="7_30" value="357.425" />
+                <cofficient name="16_30" value="357.425" />
+                <cofficient name="21_30" value="357.425" />
+                <cofficient name="9_30" value="365.162" />
+                <cofficient name="11_30" value="365.162" />
+                <cofficient name="12_30" value="365.162" />
+                <cofficient name="10_30" value="338.649" />
+                <cofficient name="14_30" value="338.649" />
+                <cofficient name="23_60" value="613.608" />
+                <cofficient name="24_60" value="613.608" />
+                <cofficient name="26_60" value="613.608" />
+                <cofficient name="25_60" value="529.776" />
+                <cofficient name="29_60" value="529.776" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_other_0">
+                <cofficient name="af" value="55.13" />
+                <cofficient name="ois" value="331.08" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_modeFps_1">
+                <cofficient name="0_15" value="236.348" />
+                <cofficient name="1_15" value="236.348" />
+                <cofficient name="2_15" value="236.348" />
+                <cofficient name="3_15" value="236.348" />
+                <cofficient name="0_30" value="322.648" />
+                <cofficient name="1_30" value="322.648" />
+                <cofficient name="2_30" value="322.648" />
+                <cofficient name="3_30" value="322.648" />
+                <cofficient name="5_60" value="478.185" />
+                <cofficient name="6_60" value="478.185" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_other_1">
+                <cofficient name="af" value="90.09" />
+                <cofficient name="ois" value="0.0" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_modeFps_2">
+                <cofficient name="0_30" value="358.977" />
+                <cofficient name="1_30" value="358.977" />
+                <cofficient name="4_30" value="358.977" />
+                <cofficient name="8_30" value="358.977" />
+                <cofficient name="9_30" value="358.977" />
+                <cofficient name="10_30" value="358.977" />
+                <cofficient name="2_30" value="329.007" />
+                <cofficient name="3_30" value="329.007" />
+                <cofficient name="5_60" value="452.283" />
+                <cofficient name="6_60" value="452.283" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_other_2">
+                <cofficient name="af" value="15.8" />
+                <cofficient name="ois" value="0.0" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_modeFps_3">
+                <cofficient name="0_30" value="464.874" />
+                <cofficient name="1_30" value="464.874" />
+                <cofficient name="3_30" value="464.874" />
+                <cofficient name="4_30" value="464.874" />
+                <cofficient name="7_30" value="464.874" />
+                <cofficient name="10_30" value="464.874" />
+                <cofficient name="11_30" value="464.874" />
+                <cofficient name="2_30" value="608.917" />
+                <cofficient name="5_30" value="608.917" />
+                <cofficient name="8_30" value="608.917" />
+                <cofficient name="6_30" value="582.166" />
+                <cofficient name="9_30" value="582.166" />
+                <cofficient name="12_60" value="684.343" />
+                <cofficient name="13_60" value="684.343" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_other_3">
+                <cofficient name="af" value="224.41" />
+                <cofficient name="ois" value="76.85" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="display">
+            <cofficients category="default">
+                <cofficient name="panel_a" value="5.18E-5" />
+                <cofficient name="panel_b" value="1" />
+                <cofficient name="ddic_a" value="2.37" />
+                <cofficient name="ddic_b" value="97" />
+                <cofficient name="tp_current" value="2" />
+                <cofficient name="aod_current" value="20" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="display">
+            <cofficients category="sub_screen">
+                <cofficient name="panel_a" value="3.15E-6" />
+                <cofficient name="panel_b" value="10.718" />
+                <cofficient name="ddic_a" value="0.5" />
+                <cofficient name="ddic_b" value="4" />
+                <cofficient name="tp_current" value="1.5" />
+                <cofficient name="aod_current" value="2" />
+                <cofficient name="aod_field" value="rear_doze_always_on" />
+                <cofficient name="aod_default_value" value="1" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="gnss">
+            <cofficients category="default">
+                <cofficient name="gnss_current" value="50" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="tp">
+            <cofficients category="default">
+                <cofficient name="active_current" value="10" />
+                <cofficient name="idle_current" value="2" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="tp">
+            <cofficients category="sub_screen">
+                <cofficient name="active_current" value="10" />
+                <cofficient name="idle_current" value="2" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="wifi">
+            <cofficients category="default">
+                <cofficient name="tx_current" value="360" />
+                <cofficient name="rx_current" value="64" />
+                <cofficient name="listen_current" value="45" />
+                <cofficient name="sleep_current" value="2" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="wifi">
+            <cofficients category="qca_cld3_peach_v2">
+                <cofficient name="tx_current" value="500" />
+                <cofficient name="rx_current" value="59" />
+                <cofficient name="listen_current" value="59" />
+                <cofficient name="sleep_current" value="2" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="ddr">
+            <cofficients category="default">
+                <cofficient name="Freq 200Mhz" value="10" />
+                <cofficient name="Freq 547Mhz" value="20" />
+                <cofficient name="Freq 1353Mhz" value="30" />
+                <cofficient name="Freq 1555Mhz" value="40" />
+                <cofficient name="Freq 1708Mhz" value="50" />
+                <cofficient name="Freq 2092Mhz" value="60" />
+                <cofficient name="Freq 2736Mhz" value="70" />
+                <cofficient name="Freq 3187Mhz" value="80" />
+                <cofficient name="Freq 3686Mhz" value="90" />
+                <cofficient name="Freq 4224Mhz" value="100" />
+                <cofficient name="Freq 4761Mhz" value="110" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="ddr">
+            <cofficients category="SM8750">
+                <cofficient name="Freq 200Mhz" value="10" />
+                <cofficient name="Freq 547Mhz" value="20" />
+                <cofficient name="Freq 1353Mhz" value="30" />
+                <cofficient name="Freq 1555Mhz" value="40" />
+                <cofficient name="Freq 1708Mhz" value="50" />
+                <cofficient name="Freq 2092Mhz" value="60" />
+                <cofficient name="Freq 2736Mhz" value="70" />
+                <cofficient name="Freq 3187Mhz" value="80" />
+                <cofficient name="Freq 3686Mhz" value="90" />
+                <cofficient name="Freq 4224Mhz" value="100" />
+                <cofficient name="Freq 4761Mhz" value="110" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="ddr">
+            <cofficients category="SM8850">
+                <cofficient name="Freq 547Mhz" value="25" />
+                <cofficient name="Freq 1353Mhz" value="30" />
+                <cofficient name="Freq 1555Mhz" value="40" />
+                <cofficient name="Freq 1708Mhz" value="50" />
+                <cofficient name="Freq 2092Mhz" value="70" />
+                <cofficient name="Freq 2736Mhz" value="110" />
+                <cofficient name="Freq 3187Mhz" value="150" />
+                <cofficient name="Freq 3686Mhz" value="160" />
+                <cofficient name="Freq 4224Mhz" value="185" />
+                <cofficient name="Freq 4780Mhz" value="210" />
+                <cofficient name="Freq 5333Mhz" value="234" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="ddr">
+            <cofficients category="O1">
+                <cofficient name="Freq 836Mhz" value="25" />
+                <cofficient name="Freq 1672Mhz" value="30" />
+                <cofficient name="Freq 2133Mhz" value="40" />
+                <cofficient name="Freq 2750Mhz" value="50" />
+                <cofficient name="Freq 3608Mhz" value="70" />
+                <cofficient name="Freq 4200Mhz" value="110" />
+                <cofficient name="Freq 5472Mhz" value="150" />
+                <cofficient name="Freq 6400Mhz" value="160" />
+                <cofficient name="Freq 8533Mhz" value="185" />
+                <cofficient name="Freq 9600Mhz" value="210" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="ddr">
+            <cofficients category="MT6993">
+                <cofficient name="Freq 1542MHz" value="25" />
+                <cofficient name="Freq 2068MHz" value="30" />
+                <cofficient name="Freq 3094MHz" value="40" />
+                <cofficient name="Freq 4212MHz" value="50" />
+                <cofficient name="Freq 5480MHz" value="110" />
+                <cofficient name="Freq 6378MHz" value="150" />
+                <cofficient name="Freq 6378_2MHz" value="150" />
+                <cofficient name="Freq 7488MHz" value="160" />
+                <cofficient name="Freq 8533MHz" value="185" />
+                <cofficient name="Freq 9594MHz" value="210" />
+                <cofficient name="Freq 9594_2MHz" value="210" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="nfc">
+            <cofficients category="default">
+                <cofficient name="nfc_current" value="11" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="vibrator">
+            <cofficients category="default">
+                <cofficient name="vibrator_current" value="41" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="npu">
+            <cofficients category="qcom">
+                <cofficient name="403200000" value="100" />
+                <cofficient name="576000000" value="100" />
+                <cofficient name="806400000" value="150" />
+                <cofficient name="979200000" value="150" />
+                <cofficient name="1248000000" value="200" />
+                <cofficient name="1382400000" value="200" />
+                <cofficient name="1593600000" value="250" />
+                <cofficient name="1708800000" value="250" />
+                <cofficient name="1824000000" value="300" />
+                <cofficient name="1939200000" value="300" />
+                <cofficient name="2035200000" value="350" />
+                <cofficient name="2112000000" value="350" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="npu">
+            <cofficients category="xring">
+                <cofficient name="440000000" value="100" />
+                <cofficient name="620000000" value="150" />
+                <cofficient name="850000000" value="200" />
+                <cofficient name="1094000000" value="250" />
+                <cofficient name="1280000000" value="300" />
+                <cofficient name="1530000000" value="350" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <model_config>
+        <config_domain argorithm="default" batch="default" module="gpu">
+            <cofficients category="qcom">
+                <cofficient name="1050000000" value="1377" />
+                <cofficient name="967000000" value="1083" />
+                <cofficient name="902000000" value="976" />
+                <cofficient name="826000000" value="872" />
+                <cofficient name="726000000" value="633" />
+                <cofficient name="646000000" value="553" />
+                <cofficient name="578000000" value="458" />
+                <cofficient name="539000000" value="430" />
+                <cofficient name="500000000" value="401" />
+                <cofficient name="461000000" value="398" />
+                <cofficient name="422000000" value="343" />
+                <cofficient name="382000000" value="312" />
+                <cofficient name="342000000" value="278" />
+                <cofficient name="282000000" value="232" />
+                <cofficient name="222000000" value="199" />
+                <cofficient name="191000000" value="178" />
+                <cofficient name="160000000" value="160" />
+            </cofficients>
+            <cofficients category="xring">
+                <cofficient name="1520000000" value="1377" />
+                <cofficient name="1497600000" value="1283" />
+                <cofficient name="1392000000" value="1177" />
+                <cofficient name="1248000000" value="1083" />
+                <cofficient name="1113600000" value="976" />
+                <cofficient name="979200000" value="872" />
+                <cofficient name="854400000" value="633" />
+                <cofficient name="748800000" value="553" />
+                <cofficient name="652800000" value="458" />
+                <cofficient name="576000000" value="430" />
+                <cofficient name="518400000" value="401" />
+                <cofficient name="460800000" value="398" />
+                <cofficient name="412800000" value="343" />
+                <cofficient name="364800000" value="312" />
+                <cofficient name="316800000" value="278" />
+                <cofficient name="278530000" value="232" />
+                <cofficient name="238740000" value="199" />
+                <cofficient name="179055000" value="178" />
+                <cofficient name="119370000" value="160" />
+            </cofficients>
+        </config_domain>
+    </model_config>
+    <sample_config>
+        <config_domain argorithm="default" batch="default" module="thermal">
+            <cofficients category="thermalZone">
+                <cofficient name="CpuCluster1" value="cpu-0-4-1" />
+                <cofficient name="CpuCluster2" value="cpu-1-1-1" />
+                <cofficient name="CpuAP" value="cpu_therm" />
+                <cofficient name="GPU" value="gpuss-6" />
+                <cofficient name="NPU" value="nsphvx-1" />
+                <cofficient name="DDR" value="ddr" />
+                <cofficient name="PA1" value="pa_therm1" />
+                <cofficient name="PA2" value="pa_therm2" />
+                <cofficient name="Wifi" value="wifi_therm" />
+                <cofficient name="DisplayPanel" value="display_therm" />
+                <cofficient name="Battery" value="battery" />
+                <cofficient name="Charger" value="charger_therm" />
+                <cofficient name="Camera" value="camera-0" />
+                <cofficient name="Wireless" value="wireless_therm" />
+                <cofficient name="Flash" value="flash_therm" />
+                <cofficient name="Connector" value="conn_therm" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="thermal">
+            <cofficients category="method">
+                <cofficient name="ShellMax" value="default" />
+                <cofficient name="Ambient" value="default" />
+                <cofficient name="Connector" value="default" />
+            </cofficients>
+        </config_domain>
+    </sample_config>
+    <sample_config>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_mode_0">
+                <cofficient name="11" value="1" />
+                <cofficient name="12" value="1" />
+                <cofficient name="13" value="1" />
+                <cofficient name="14" value="1" />
+                <cofficient name="15" value="1" />
+                <cofficient name="20" value="1" />
+                <cofficient name="21" value="1" />
+                <cofficient name="22" value="1" />
+                <cofficient name="23" value="1" />
+                <cofficient name="24" value="1" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_mode_1">
+                <cofficient name="2" value="1" />
+                <cofficient name="3" value="1" />
+                <cofficient name="4" value="1" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_mode_2">
+                <cofficient name="3" value="1" />
+                <cofficient name="4" value="1" />
+                <cofficient name="8" value="1" />
+                <cofficient name="9" value="1" />
+                <cofficient name="11" value="1" />
+                <cofficient name="12" value="1" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_mode_3">
+                <cofficient name="9" value="1" />
+                <cofficient name="10" value="1" />
+                <cofficient name="11" value="1" />
+                <cofficient name="12" value="1" />
+                <cofficient name="13" value="1" />
+                <cofficient name="14" value="1" />
+            </cofficients>
+        </config_domain>
+        <config_domain argorithm="default" batch="default" module="camera">
+            <cofficients category="sensor_site_function">
+                <cofficient name="0" value="1" />
+                <cofficient name="1" value="10" />
+                <cofficient name="2" value="2" />
+                <cofficient name="3" value="3" />
+            </cofficients>
+        </config_domain>
+    </sample_config>
+</sample_model_config>

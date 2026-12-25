@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <integer name="config_LongAnimationTime">600</integer>
+    <integer name="config_MiuiScreenRotationAnimation">1</integer>
+    <integer name="config_ScaleDelayTime">200</integer>
+    <integer name="config_ShortAnimationTime">450</integer>
+    <integer name="config_autoBrightnessBrighteningLightDebounce">1000</integer>
+    <integer name="config_autoBrightnessDarkeningLightDebounce">1000</integer>
+    <integer name="config_brightness_ramp_rate_fast">2466</integer>
+    <integer name="config_brightness_ramp_rate_slow">1973</integer>
+    <integer name="config_defaultPeakRefreshRate">120</integer>
+    <integer name="config_screenBrightnessDim">8</integer>
+    <integer name="config_screenBrightnessSettingDefault">307</integer>
+    <integer name="config_screenBrightnessSettingMaximum">2047</integer>
+    <integer name="config_screenBrightnessSettingMinimum">8</integer>
+<integer name="config_screenBrightnessDim_hyper">8</integer>
+    <integer name="config_screenBrightnessSettingMinimum_hyper">8</integer>
+    <integer name="config_screenBrightnessSettingDefault_hyper">307</integer>
+    <integer name="config_screenBrightnessSettingMaximum_hyper">2047</integer>
+    <integer name="config_audio_notif_vol_default">10</integer>
+    <integer name="config_audio_ring_vol_default">10</integer>
+    <integer name="config_defaultVibrationAmplitude">255</integer>
+    <integer name="config_shutdownBatteryTemperature">580</integer>
+    <integer name="config_batterySaver_full_soundTriggerMode">0</integer>
+    </resources>

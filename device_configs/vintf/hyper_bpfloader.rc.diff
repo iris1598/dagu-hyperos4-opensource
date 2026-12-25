@@ -1,0 +1,11 @@
+--- a/hyper_bpfloader.rc
++++ b/hyper_bpfloader.rc
+@@ -88,7 +88,7 @@
+     #    'invalid bpf_context access', etc.
+     #
+     seclabel u:r:bpfloader:s0
+-    reboot_on_failure reboot,hyper-bpfloader-failed
++#    reboot_on_failure reboot,hyper-bpfloader-failed
+ 
+ # The service launched in the system ready is used to detect BPF Prog
+ # and provide the ability for dynamic loading

@@ -1,0 +1,31 @@
+--- a/vendor_build.prop
++++ b/vendor_build.prop
+@@ -590,7 +590,7 @@
+ vendor.usb.diag.func.name=diag
+ vendor.usb.use_ffs_mtp=0
+ debug.stagefright.omx_default_rank=0
+-debug.stagefright.ccodec=1
++debug.stagefright.ccodec=4
+ ro.vendor.df.effect.conflict=1
+ persist.vendor.df.extcolor.proc=0
+ persist.sys.mms.compact_enable=true
+@@ -805,3 +805,19 @@
+ debug.sf.treat_170m_as_sRGB=1
+ debug.sf.predict_hwc_composition_strategy=0
+ 
++
++# === dagu HyperOS 4 underlying feature props ===
++ro.surface_flinger.supports_background_blur=1
++ro.surface_flinger.use_content_detection_for_refresh_rate=true
++persist.vendor.battery.health=true
++persist.vendor.battery.health.optimise=true
++persist.vendor.night.charge=true
++persist.vendor.accelerate.charge=true
++persist.vendor.hightemp.notice=true
++persist.vendor.battery.high.temp.protect=true
++persist.vendor.sensor.use_xiaomi_hall=true
++ro.miui.audio.karaoke.suppot.lowlatency=true
++persist.vendor.audio.misoundasc=true
++persist.vendor.audio.auto.scenario=true
++ro.vendor.display.hwc_backlight.support=true
++vendor.display.disable_sdr_dimming=1

@@ -1,0 +1,170 @@
+--- a/product_build.prop
++++ b/product_build.prop
+@@ -6,10 +6,10 @@
+ ro.product.product.device=miproduct
+ ro.product.product.manufacturer=QUALCOMM
+ ro.product.product.model=miproduct
+-ro.product.product.name=miproduct_sheng
++ro.product.product.name=dagu_cn
+ ro.product.build.date=Wed Dec  9 14:28:28 CST 2026
+ ro.product.build.date.utc=1796797708
+-ro.product.build.fingerprint=Xiaomi/sheng/miproduct:17/CP2A.260605.016/OS4.0.4.0.XNXCNXM:user/release-keys
++ro.product.build.fingerprint=Xiaomi/dagu_cn/miproduct:17/CP2A.260605.016/OS4.0.4.0.XNXCNXM:user/release-keys
+ ro.product.build.id=CP2A.260605.016
+ ro.product.build.uuid=H2sWTji2WcnVUugTD-0mwRSQJPPq827VKbl5jefcpjo
+ ro.product.build.tags=release-keys
+@@ -45,14 +45,14 @@
+ ro.build.user=builder
+ ro.build.host=pangu-build-component-system-903643-7crd7-gv5gc-knc20
+ ro.build.tags=release-keys
+-ro.build.flavor=miproduct_sheng-user
++ro.build.flavor=dagu_cn-user
+ # ro.product.cpu.abi and ro.product.cpu.abi2 are obsolete,
+ # use ro.product.cpu.abilist instead.
+ ro.product.cpu.abi=arm64-v8a
+ ro.product.locale=zh-CN
+ ro.wifi.channels=
+ # Do not try to parse description or thumbprint
+-ro.build.description=sheng-user 17 CP2A.260605.016 OS4.0.4.0.XNXCNXM release-keys
++ro.build.description=dagu-user 17 CP2A.260605.016 OS4.0.4.0.XNXCNXM release-keys
+ # end build properties
+ ####################################
+ # from variable ADDITIONAL_PRODUCT_PROPERTIES
+@@ -121,7 +121,7 @@
+ persist.sys.perf_turbo_type=19
+ remote_provisioning.enable_rkpd=true
+ remote_provisioning.hostname=remoteprovisioning.googleapis.com
+-remote_provisioning.strongbox.rkp_only=true
++# [dagu-disabled] remote_provisioning.strongbox.rkp_only=true
+ persist.wm.extensions.enabled=true
+ af.fast_track_multiplier=1
+ audio.offload.video=true
+@@ -144,8 +144,8 @@
+ ro.crypto.metadata_init_delete_all_keys.enabled=false
+ persist.sys.offlinelog.bootlog=true
+ ro.radio.noril=true
+-persist.miui.density_v2=400
+-ro.sf.lcd_density=400
++persist.miui.density_v2=320
++ro.sf.lcd_density=320
+ persist.sys.mmms.lowmem.wmark.boost.factor=1
+ persist.sys.enable_rtmode=true
+ persist.sys.spc.powerkill.newpolicy.enable=true
+@@ -199,7 +199,7 @@
+ persist.multisence.cloud.enable=true
+ persist.sys.procprophet.enable=true
+ ro.config.miui_multi_window_switch_enable=true
+-persist.sys.miui_animator_sched.bigcores=4-7
++persist.sys.miui_animator_sched.bigcores=4-6
+ persist.sys.miui_animator_sched.sched_threads=2
+ persist.sys.miui_animator_sched.big_prime_cores=4-7
+ persist.vendor.display.miui.composer_boost=4-7
+@@ -212,7 +212,7 @@
+ dalvik.vm.heapmaxfree=32m
+ dalvik.vm.heaptargetutilization=0.75
+ dalvik.vm.heapminfree=8m
+-ro.vendor.camera.interpolation.mialgo.support=true
++# [dagu-reverted] ro.vendor.camera.interpolation.mialgo.support=true
+ ro.config.miui_activity_embedding_enable=true
+ ro.config.miui_desktop_mode_enabled=true
+ ro.miui.cust_erofs=1
+@@ -231,14 +231,13 @@
+ persist.sys.brightmillet.enable=true
+ persist.sys.millet.handshake=true
+ persist.sys.millet.newversion=true
+-persist.vendor.camera.facetracker.support=1
++# [dagu-reverted] persist.vendor.camera.facetracker.support=1
+ ro.config.miui_activity_Magic_Point=true
+ persist.sys.hdr_dimmer_for_video_supported=true
+ persist.sys.gallery_hdr_boost_max_factor=2.25
+ ro.support_one_handed_mode=false
+-ro.support_one_handed_mode=false
+ persist.multisence.enable=true
+-persist.sys.miui.camera.version=2.7
++# [dagu-reverted] persist.sys.miui.camera.version=2.7
+ persist.sys.framepredict.enable=true
+ persist.sys.framepredict.scroll_monitor=true
+ ro.build.shutdown_timeout=2
+@@ -252,33 +251,33 @@
+ persist.sys.miuibooster.launch.rtmode=false
+ persist.sys.deep_sleep.enable=true
+ ro.millet.netlink=31
+-bluetooth.profile.bap.broadcast.assist.enabled=true
+-bluetooth.profile.bap.broadcast.source.enabled=true
+-bluetooth.profile.bap.unicast.client.enabled=true
++bluetooth.profile.bap.broadcast.assist.enabled=false
++bluetooth.profile.bap.broadcast.source.enabled=false
++bluetooth.profile.bap.unicast.client.enabled=false
+ bluetooth.profile.bas.client.enabled=true
+-bluetooth.profile.ccp.server.enabled=true
+-bluetooth.profile.csip.set_coordinator.enabled=true
+-bluetooth.profile.hap.client.enabled=true
+-bluetooth.profile.mcp.server.enabled=true
+-bluetooth.profile.vcp.controller.enabled=true
+-persist.enable.bluetooth.voipleawar=true
+-persist.vendor.qcom.bluetooth.aptxadaptiver2_2_support=true
++bluetooth.profile.ccp.server.enabled=false
++bluetooth.profile.csip.set_coordinator.enabled=false
++bluetooth.profile.hap.client.enabled=false
++bluetooth.profile.mcp.server.enabled=false
++bluetooth.profile.vcp.controller.enabled=false
++# [dagu-disabled] persist.enable.bluetooth.voipleawar=true
++# [dagu-disabled] persist.vendor.qcom.bluetooth.aptxadaptiver2_2_support=true
+ persist.sys.cross_process_jump_response_opt=true
+ persist.miui.auto_ui_enable=true
+ ro.config.miui_screen_ratio=0.5
+-persist.sys.support.mipp.device=sheng
++persist.sys.support.mipp.device=dagu
+ persist.sys.smartpower.window.enable=true
+ persist.sys.enable_inputopts=true
+ persist.sys.miui_art_report.enable=123
+ persist.sys.stability.swapEnable=true
+ persist.sys.testTrimMemActivityBg.wk.enable=true
+-persist.sys.support.sar.device=sheng
++persist.sys.support.sar.device=dagu
+ persist.sys.spc.protect.critical.count=2
+ persist.sys.expend_heap_size=268435456
+-persist.sys.expend_min_ram_limit=7
++persist.sys.expend_min_ram_limit=2
+ persist.sys.disable_sdr_dimming=true
+-persist.sys.support_view_smoothcorner=true
+-persist.sys.support_window_smoothcorner=true
++persist.sys.support_view_smoothcorner=false
++persist.sys.support_window_smoothcorner=false
+ persist.sys.add_blurnoise_supported=true
+ persist.sys.prestart.proc=true
+ persist.sys.prestart.feedback.enable=true
+@@ -291,11 +290,11 @@
+ persist.sys.smart_art.enable=true
+ persist.sys.trim_rendernode.enable=true
+ persist.sys.hwui.enable_texture_optimize=true
+-persist.sys.computility.cpulevel=4
+-persist.sys.computility.gpulevel=4
++persist.sys.computility.cpulevel=3
++persist.sys.computility.gpulevel=3
+ persist.sys.computility.version=2025
+ persist.sys.computilityV2.cpulevel=2
+-persist.sys.computilityV2.gpulevel=2
++persist.sys.computilityV2.gpulevel=1
+ persist.sys.computilityV2.devicelevel=2
+ persist.sys.computilityV2.version=2026
+ persist.miui.thirdappopt_enable=true
+@@ -318,3 +317,18 @@
+ persist.sys.miuibooster.thermalbreaklimit=45000
+ # end of file
+ 
++# dagu SM8250 hardware, scheduler, media & Bluetooth overrides
++ro.miui.density.primaryscale=1.15
++persist.sys.miui.sf_cores=4-7
++persist.sys.perf.cgroup8250.stune=true
++persist.sys.smartpower.display_camera_fps_enable=true
++ro.video.dolby_vision_omx=false
++ro.enable.vpp.by_vpp=true
++persist.vendor.bt.a2dp.samplerate=true
++persist.vendor.adapt.sampler=true
++bluetooth.profile.hid.device.enabled=true
++bluetooth.profile.pbap.server.enabled=true
++bluetooth.profile.sap.server.enabled=false
++persist.vendor.sensors.enable.mag_filter=true
++persist.sys.launch_response_optimization.enable=true
++ro.vendor.qti.sys.fw.bservice_enable=true

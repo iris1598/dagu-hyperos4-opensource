@@ -1,0 +1,45 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<!-- MIUI ADD: Adapt_MIUIAdaptFrame-->
+<displayConfiguration>
+    <!-- Global Brightness-Nit mapping (dagu 500 nit linear LCD, sheng-aligned 80%/20% SDR/HBM split) -->
+    <screenBrightnessMap>
+        <point>
+            <value>0.00342131</value>
+            <nits>2.0</nits>
+        </point>
+        <point>
+            <value>0.80</value>
+            <nits>400.0</nits>
+        </point>
+        <point>
+            <value>1.0</value>
+            <nits>500.0</nits>
+        </point>
+    </screenBrightnessMap>
+    <!-- High Brightness Mode & Ultra HDR / EDR (aligned with sheng: minimumLux=14501, 20% headroom, 5x ratio) -->
+    <highBrightnessMode enabled="true">
+        <transitionPoint>0.80</transitionPoint>
+        <minimumLux>14501</minimumLux>
+        <timing>
+            <timeWindowSecs>0</timeWindowSecs>
+            <timeMaxSecs>0</timeMaxSecs>
+            <timeMinSecs>0</timeMinSecs>
+        </timing>
+        <thermalStatusLimit>critical</thermalStatusLimit>
+        <allowInLowPowerMode>true</allowInLowPowerMode>
+        <minimumHdrPercentOfScreen>0</minimumHdrPercentOfScreen>
+        <sdrHdrRatioMap>
+            <point>
+                <sdrNits>2.0</sdrNits>
+                <hdrRatio>5.0</hdrRatio>
+            </point>
+            <point>
+                <sdrNits>500.0</sdrNits>
+                <hdrRatio>5.0</hdrRatio>
+            </point>
+        </sdrHdrRatioMap>
+    </highBrightnessMode>
+    <ambientLightHorizonLong>3000</ambientLightHorizonLong>
+    <ambientLightHorizonShort>1000</ambientLightHorizonShort>
+</displayConfiguration>
+<!-- END Adapt_MIUIAdaptFrame-->

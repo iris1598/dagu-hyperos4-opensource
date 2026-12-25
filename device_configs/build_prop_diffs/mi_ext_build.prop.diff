@@ -1,0 +1,17 @@
+--- a/mi_ext_build.prop
++++ b/mi_ext_build.prop
+@@ -13,7 +13,7 @@
+ ro.com.google.clientidbase.ms=android-xiaomi
+ persist.sys.smartpower.limit.normal.max.refresh.rate.enable=true
+ ro.build.kidspace.kidfaceunlock=1
+-ro.product.mod_device=sheng
++ro.product.mod_device=dagu
+ persist.sys.smartpower.limit.normal.max.refresh.rate.support=120
+ persist.sys.smartpower.limit.max.refresh.rate=120
+ ro.mi.os.custfeatureresolve=true
+@@ -40,4 +40,4 @@
+ ro.mi.os.version.name=OS4.0
+ ro.mi.os.version.incremental=OS4.0.4.0.XNXCNXM
+ ro.build.version.incremental=OS4.0.4.0.XNXCNXM
+-ro.vendor.build.ab_ota_partitions=abl,aop,aop_config,bluetooth,boot,cpucp,devcfg,dsp,dtbo,featenabler,hyp,imagefv,init_boot,keymaster,modem,multiimgqti,odm,product,qupfw,recovery,shrm,system,system_dlkm,system_ext,tz,uefi,uefisecapp,vbmeta,vbmeta_system,vendor,vendor_boot,vendor_dlkm,xbl,xbl_config,xbl_ramdump,mi_product,mi_ext
++ro.vendor.build.ab_ota_partitions=abl,aop,bluetooth,boot,cmnlib,cmnlib64,devcfg,dsp,dtbo,featenabler,hyp,imagefv,keymaster,mdtp,mdtpsecapp,modem,multiimgoem,multiimgqti,odm,product,qupfw,system,system_ext,tz,uefisecapp,vbmeta,vbmeta_system,vendor,vendor_boot,xbl,xbl_config,mi_product,mi_ext

@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string-array name="china_ntp_servers">
+        <item>hshh.org</item>
+        <item>t1.hshh.org</item>
+        <item>cn.ntp.org.cn</item>
+    </string-array>
+    <integer-array name="config_hightGrayBrightnessLevels">
+        <item>150</item>
+        <item>500</item>
+        <item>1200</item>
+        <item>1500</item>
+        <item>2047</item>
+    </integer-array>
+    <integer-array name="config_lowGrayBrightnessLevels">
+        <item>100</item>
+        <item>150</item>
+        <item>700</item>
+        <item>800</item>
+        <item>2047</item>
+    </integer-array>
+    <integer-array name="config_smartCoverBoundary">
+        <item>0</item>
+        <item>0</item>
+        <item>1080</item>
+        <item>1920</item>
+    </integer-array>
+    <integer-array name="config_smartCoverTypes">
+        <item>0</item>
+    </integer-array>
+<array name="config_minimumLuxLevel">
+<item>0.0</item>
+<item>2000.0</item>
+<item>4000.0</item>
+</array>
+<array name="config_minimumNitsLevel">
+<item>0.0</item>
+<item>50.0</item>
+<item>90.0</item>
+</array>
+</resources>

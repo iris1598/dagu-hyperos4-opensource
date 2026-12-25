@@ -1,0 +1,50 @@
+From 3dbda94473969d80351ab685b24f97da5185855f Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Tue, 22 Dec 2026 18:13:33 +0800
+Subject: [PATCH 14/14] dagu: Disable CONFIG_ESOC, CONFIG_US_PROXIMITY and
+ non-dagu phone peripherals (align with stock OS2.0.10.0)
+
+---
+ .../configs/vendor/xiaomi/dagu-a17-hyperos.config | 15 +++++++++++++++
+ arch/arm64/configs/vendor/xiaomi/dagu.config      |  2 +-
+ 2 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 7f8d089cce..7bcccc3b7b 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -98,3 +98,18 @@ CONFIG_CPU_FREQ_GOV_ONDEMAND=y
+ CONFIG_CPU_FREQ_GOV_CONSERVATIVE=y
+ CONFIG_CPU_IDLE_GOV_MENU=y
+ CONFIG_SCHED_AUTOGROUP=y
++
++# Align with stock dagu OS2.0.10.0: Wi-Fi-only tablet has no external modem (esoc0) or phone-only peripherals
++# CONFIG_ESOC is not set
++# CONFIG_US_PROXIMITY is not set
++# CONFIG_HALL_AKM09970 is not set
++# CONFIG_MOTOR_DRV8846 is not set
++# CONFIG_LEDS_AW2015 is not set
++# CONFIG_CH101_I2C is not set
++# CONFIG_QPNP_FG_GEN4 is not set
++# CONFIG_QTI_XR_SMRTVWR_MISC is not set
++# CONFIG_CAN is not set
++# CONFIG_IGB is not set
++# CONFIG_AQFWD is not set
++# CONFIG_ADS7052_TDK_THERMISTOR is not set
++# CONFIG_PINCTRL_SX150X is not set
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu.config b/arch/arm64/configs/vendor/xiaomi/dagu.config
+index 33fcc03cfb..59e0a1b10a 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu.config
+@@ -19,7 +19,7 @@ CONFIG_BQ2597X_CHARGE_PUMP_DAGU=y
+ CONFIG_DUAL_BQ2597X=y
+ 
+ # Ultrasound Proximity
+-CONFIG_US_PROXIMITY=y
++# CONFIG_US_PROXIMITY is not set
+ 
+ # Vibrator
+ CONFIG_INPUT_AW8697_HAPTIC=y
+-- 
+2.47.3
+

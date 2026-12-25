@@ -1,0 +1,32 @@
+From 2500e53e2be7ac07bdaccffda6ad138612700de9 Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Mon, 21 Dec 2026 13:06:52 +0800
+Subject: [PATCH 13/14] dagu: spoof kernel release for netd &
+ uprobestatsbpfloader (Android 17 25Q2+ NetdUpdatable)
+
+---
+ kernel/sys.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/kernel/sys.c b/kernel/sys.c
+index 979e42aa3a..607fba9b48 100644
+--- a/kernel/sys.c
++++ b/kernel/sys.c
+@@ -1231,9 +1231,11 @@ module_param_string(kver_spoof_release, kver_spoof_release,
+ 
+ static bool should_spoof_kver_for_comm(const char *comm)
+ {
+-	/* Match bpfloader and netbpfload only in mode 1 so system_server/vendor
+-	 * see the real 4.19.325 version on Android 14-17 ROMs. */
+-	if (strstr(comm, "bpfload") || strstr(comm, "miuitcptracker"))
++	/* Match bpfloader, netbpfload, uprobestatsbpfloader, netd (25Q2+ NetdUpdatable
++	 * requires >= 5.4.0), and miuitcptracker only in mode 1 so system_server/vendor
++	 * still see the real 4.19.325 version on Android 14-17 ROMs. */
++	if (strstr(comm, "bpfload") || !strcmp(comm, "netd") ||
++	    strstr(comm, "uprobestatsbpf") || strstr(comm, "miuitcptracker"))
+ 		return true;
+ 	return false;
+ }
+-- 
+2.47.3
+

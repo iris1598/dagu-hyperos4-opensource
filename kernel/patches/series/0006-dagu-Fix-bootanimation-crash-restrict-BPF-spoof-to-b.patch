@@ -1,0 +1,96 @@
+From ce1130bfd7b6905bc601ad3dd4974c44b5b78561 Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sat, 19 Dec 2026 23:33:15 +0800
+Subject: [PATCH 06/14] dagu: Fix bootanimation crash (restrict BPF spoof to
+ bpfloader/netbpfload, disable FUSE_BPF, fix binder_wait_for_work hook &
+ cgroup_disable=pressure)
+
+---
+ arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config | 4 ++--
+ drivers/android/binder.c                                 | 6 +++---
+ drivers/xiaomi/millet/millet_core.c                      | 2 +-
+ kernel/sys.c                                             | 7 ++-----
+ 4 files changed, 8 insertions(+), 11 deletions(-)
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 35830d806e..94973008e5 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -7,7 +7,7 @@ CONFIG_ANDROID_BPF_KVER_SPOOF=y
+ 
+ # HyperOS & Android 15/16/17 PSI (match stock HyperOS 2.0 cmdline without disabling PSI)
+ CONFIG_PSI=y
+-CONFIG_CMDLINE="ramoops_memreserve=4M"
++CONFIG_CMDLINE="cgroup_disable=pressure ramoops_memreserve=4M"
+ 
+ # EROFS (compressed HyperOS / Android 16-17 system/product/system_ext images)
+ CONFIG_EROFS_FS=y
+@@ -36,7 +36,7 @@ CONFIG_CRYPTO_ZSTD=y
+ CONFIG_MEMFD_ASHMEM_SHIM=y
+ CONFIG_USERFAULTFD=y
+ CONFIG_BPF_LSM=y
+-CONFIG_FUSE_BPF=y
++CONFIG_FUSE_BPF=n
+ CONFIG_BPF_EVENTS=y
+ CONFIG_CGROUP_BPF=y
+ CONFIG_CGROUP_FREEZER=y
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index b08ceaf551..a56d546172 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -4333,6 +4333,9 @@ static int binder_wait_for_work(struct binder_thread *thread,
+ 	struct binder_proc *proc = thread->proc;
+ 	int ret = 0;
+ 
++#ifdef CONFIG_MILLET_BINDER_GKI
++	mi_binder_wait_for_work(do_proc_work, thread, proc);
++#endif
+ 	freezer_do_not_count();
+ 	binder_inner_proc_lock(proc);
+ 	for (;;) {
+@@ -4343,9 +4346,6 @@ static int binder_wait_for_work(struct binder_thread *thread,
+ 			list_add(&thread->waiting_thread_node,
+ 				 &proc->waiting_threads);
+ 		binder_inner_proc_unlock(proc);
+-#ifdef CONFIG_MILLET_BINDER_GKI
+-		mi_binder_wait_for_work(do_proc_work, thread, proc);
+-#endif
+ 		schedule();
+ 		binder_inner_proc_lock(proc);
+ 		list_del_init(&thread->waiting_thread_node);
+diff --git a/drivers/xiaomi/millet/millet_core.c b/drivers/xiaomi/millet/millet_core.c
+index f77db905a7..7452b3a49c 100644
+--- a/drivers/xiaomi/millet/millet_core.c
++++ b/drivers/xiaomi/millet/millet_core.c
+@@ -201,7 +201,7 @@ int millet_sendmsg(enum MILLET_TYPE type, struct task_struct *tsk,
+ 		return RET_ERR;
+ 	}
+ 
+-	if (!millet_sk.mod[type].send_to) {
++	if (!millet_sk.sock || !millet_sk.mod[type].send_to) {
+ 		pr_err("mod %d send_to interface is NULL\n", type);
+ 		return RET_ERR;
+ 	}
+diff --git a/kernel/sys.c b/kernel/sys.c
+index 2078fccdfe..cf0c309e85 100644
+--- a/kernel/sys.c
++++ b/kernel/sys.c
+@@ -1231,13 +1231,10 @@ module_param_string(kver_spoof_release, kver_spoof_release,
+ 
+ static bool should_spoof_kver_for_comm(const char *comm)
+ {
++	/* Match bpfloader and netbpfload only in mode 1 so system_server/vendor
++	 * see the real 4.19.325 version on Android 14-17 ROMs. */
+ 	if (strstr(comm, "bpfload"))
+ 		return true;
+-	if (!strcmp(comm, "netd") || !strcmp(comm, "system_server") ||
+-	    !strcmp(comm, "clatd") || !strcmp(comm, "network_stack"))
+-		return true;
+-	if (strstr(comm, "tworkstack") || strstr(comm, "tethering"))
+-		return true;
+ 	return false;
+ }
+ 
+-- 
+2.47.3
+

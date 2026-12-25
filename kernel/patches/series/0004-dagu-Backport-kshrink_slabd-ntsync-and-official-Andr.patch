@@ -1,0 +1,4352 @@
+From 4a38ace1431f4c159d216ff4cfbaffdf8068a105 Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sat, 19 Dec 2026 21:09:07 +0800
+Subject: [PATCH 04/14] dagu: Backport kshrink_slabd, ntsync, and official
+ Android 17 MILLET from shuntian-x-oss
+
+---
+ .../vendor/xiaomi/dagu-a17-hyperos.config     |   11 +
+ drivers/Kconfig                               |    2 +
+ drivers/Makefile                              |    1 +
+ drivers/android/binder.c                      |   31 +
+ drivers/android/binder_alloc.c                |    8 +
+ drivers/android/millet_binder_gki.h           |  361 +++++
+ drivers/misc/Kconfig                          |    7 +
+ drivers/misc/Makefile                         |    1 +
+ drivers/misc/ntsync.c                         | 1233 +++++++++++++++++
+ drivers/xiaomi/Kconfig                        |    6 +
+ drivers/xiaomi/Makefile                       |    2 +
+ drivers/xiaomi/kshrink_slabd/Kconfig          |    7 +
+ drivers/xiaomi/kshrink_slabd/Makefile         |    1 +
+ drivers/xiaomi/kshrink_slabd/kshrink_slabd.c  |  192 +++
+ drivers/xiaomi/millet/Kconfig                 |   40 +
+ drivers/xiaomi/millet/Makefile                |    5 +
+ drivers/xiaomi/millet/binder_oem.h            |   29 +
+ drivers/xiaomi/millet/millet.h                |  214 +++
+ drivers/xiaomi/millet/millet_binder.c         |  296 ++++
+ drivers/xiaomi/millet/millet_core.c           |  582 ++++++++
+ drivers/xiaomi/millet/millet_hs.c             |   70 +
+ drivers/xiaomi/millet/millet_pkg.c            |  392 ++++++
+ drivers/xiaomi/millet/millet_sig.c            |   83 ++
+ drivers/xiaomi/millet/uapi/millet.h           |  180 +++
+ include/linux/mi_kshrink_slabd.h              |   21 +
+ include/uapi/linux/millet.h                   |  180 +++
+ include/uapi/linux/ntsync.h                   |   59 +
+ kernel/signal.c                               |    9 +
+ mm/vmscan.c                                   |   14 +-
+ 29 files changed, 4032 insertions(+), 5 deletions(-)
+ create mode 100644 drivers/android/millet_binder_gki.h
+ create mode 100644 drivers/misc/ntsync.c
+ create mode 100644 drivers/xiaomi/Kconfig
+ create mode 100644 drivers/xiaomi/Makefile
+ create mode 100644 drivers/xiaomi/kshrink_slabd/Kconfig
+ create mode 100644 drivers/xiaomi/kshrink_slabd/Makefile
+ create mode 100644 drivers/xiaomi/kshrink_slabd/kshrink_slabd.c
+ create mode 100644 drivers/xiaomi/millet/Kconfig
+ create mode 100644 drivers/xiaomi/millet/Makefile
+ create mode 100644 drivers/xiaomi/millet/binder_oem.h
+ create mode 100644 drivers/xiaomi/millet/millet.h
+ create mode 100644 drivers/xiaomi/millet/millet_binder.c
+ create mode 100644 drivers/xiaomi/millet/millet_core.c
+ create mode 100644 drivers/xiaomi/millet/millet_hs.c
+ create mode 100644 drivers/xiaomi/millet/millet_pkg.c
+ create mode 100644 drivers/xiaomi/millet/millet_sig.c
+ create mode 100644 drivers/xiaomi/millet/uapi/millet.h
+ create mode 100644 include/linux/mi_kshrink_slabd.h
+ create mode 100644 include/uapi/linux/millet.h
+ create mode 100644 include/uapi/linux/ntsync.h
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 57f06aaafe..69c5677bd5 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -58,3 +58,14 @@ CONFIG_NETFILTER_XT_MATCH_CONNBYTES=y
+ CONFIG_NET_ACT_CSUM=y
+ CONFIG_NET_ACT_NAT=y
+ CONFIG_NET_ACT_PEDIT=y
++
++# Backported from Xiaomi shuntian-x-oss (Android 17 / Linux 6.11)
++CONFIG_MI_KSHRINK_SLABD=y
++CONFIG_NTSYNC=y
++CONFIG_MILLET=y
++CONFIG_MILLET_CORE=y
++CONFIG_MILLET_SIG=y
++CONFIG_MILLET_BINDER=y
++CONFIG_MILLET_BINDER_GKI=y
++CONFIG_MILLET_PKG=y
++CONFIG_MILLET_HS=y
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index 5730f817f8..3ad6c378d1 100644
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -234,4 +234,6 @@ source "drivers/sensors/Kconfig"
+ source "drivers/gpu/msm/Kconfig"
+ 
+ source "drivers/energy_model/Kconfig"
++
++source "drivers/xiaomi/Kconfig"
+ endmenu
+diff --git a/drivers/Makefile b/drivers/Makefile
+index 832134439d..1725367bed 100644
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -193,3 +193,4 @@ obj-$(CONFIG_UNISYS_VISORBUS)	+= visorbus/
+ obj-$(CONFIG_SIOX)		+= siox/
+ obj-$(CONFIG_GNSS)		+= gnss/
+ obj-$(CONFIG_SENSORS_SSC)	+= sensors/
++obj-y				+= xiaomi/
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index 367c47d079..b08ceaf551 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -90,6 +90,23 @@ static DEFINE_MUTEX(binder_deferred_lock);
+ static HLIST_HEAD(binder_devices);
+ static HLIST_HEAD(binder_procs);
+ static DEFINE_MUTEX(binder_procs_lock);
++#ifdef CONFIG_MILLET_BINDER_GKI
++struct binder_proc;
++struct binder_thread;
++struct binder_transaction_data;
++static void mi_binder_replay(struct binder_proc *target_proc,
++			     struct binder_proc *proc,
++			     struct binder_thread *thread,
++			     struct binder_transaction_data *tr);
++static void mi_binder_transaction(struct binder_proc *target_proc,
++				  struct binder_proc *proc,
++				  struct binder_thread *thread,
++				  struct binder_transaction_data *tr);
++static void mi_binder_wait_for_work(bool do_proc_work,
++				    struct binder_thread *thread,
++				    struct binder_proc *proc);
++static void mi_get_hhead_and_lock(struct hlist_head *hhead, struct mutex *lock);
++#endif
+ 
+ static HLIST_HEAD(binder_dead_nodes);
+ static DEFINE_SPINLOCK(binder_dead_nodes_lock);
+@@ -3380,6 +3397,12 @@ static void binder_transaction(struct binder_proc *proc,
+ 	}
+ 
+ 	trace_binder_transaction(reply, t, target_node);
++#ifdef CONFIG_MILLET_BINDER_GKI
++	if (reply)
++		mi_binder_replay(target_proc, proc, thread, tr);
++	else
++		mi_binder_transaction(target_proc, proc, thread, tr);
++#endif
+ 
+ 	t->buffer = binder_alloc_new_buf(&target_proc->alloc, tr->data_size,
+ 		tr->offsets_size, extra_buffers_size,
+@@ -4320,6 +4343,9 @@ static int binder_wait_for_work(struct binder_thread *thread,
+ 			list_add(&thread->waiting_thread_node,
+ 				 &proc->waiting_threads);
+ 		binder_inner_proc_unlock(proc);
++#ifdef CONFIG_MILLET_BINDER_GKI
++		mi_binder_wait_for_work(do_proc_work, thread, proc);
++#endif
+ 		schedule();
+ 		binder_inner_proc_lock(proc);
+ 		list_del_init(&thread->waiting_thread_node);
+@@ -5604,6 +5630,9 @@ static int binder_open(struct inode *nodp, struct file *filp)
+ 	mutex_lock(&binder_procs_lock);
+ 	hlist_add_head(&proc->proc_node, &binder_procs);
+ 	mutex_unlock(&binder_procs_lock);
++#ifdef CONFIG_MILLET_BINDER_GKI
++	mi_get_hhead_and_lock(&binder_procs, &binder_procs_lock);
++#endif
+ 
+ 	if (binder_debugfs_dir_entry_proc) {
+ 		char strbuf[11];
+@@ -6574,4 +6603,6 @@ device_initcall(binder_init);
+ #define CREATE_TRACE_POINTS
+ #include "binder_trace.h"
+ 
++#include "millet_binder_gki.h"
++
+ MODULE_LICENSE("GPL v2");
+diff --git a/drivers/android/binder_alloc.c b/drivers/android/binder_alloc.c
+index e0183282f0..7afc158e66 100644
+--- a/drivers/android/binder_alloc.c
++++ b/drivers/android/binder_alloc.c
+@@ -434,6 +434,14 @@ static struct binder_buffer *binder_alloc_new_buf_locked(
+ 	/* Pad 0-size buffers so they get assigned unique addresses */
+ 	size = max(size, sizeof(void *));
+ 
++#ifdef CONFIG_MILLET_BINDER_GKI
++	{
++		extern void mi_binder_alloc_new_buf_locked(size_t size,
++							   size_t *free_async_space,
++							   int is_async);
++		mi_binder_alloc_new_buf_locked(size, &alloc->free_async_space, is_async);
++	}
++#endif
+ 	if (is_async && alloc->free_async_space < size) {
+ 		binder_alloc_debug(BINDER_DEBUG_BUFFER_ALLOC,
+ 			     "%d: binder_alloc_buf size %zd failed, no async space left\n",
+diff --git a/drivers/android/millet_binder_gki.h b/drivers/android/millet_binder_gki.h
+new file mode 100644
+index 0000000000..b121e7faf3
+--- /dev/null
++++ b/drivers/android/millet_binder_gki.h
+@@ -0,0 +1,361 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Xiaomi MILLET binder hooks backported from shuntian-x-oss (Linux 6.11)
++ * to Linux 4.19 built-in binder.
++ */
++#ifndef _MILLET_BINDER_GKI_H
++#define _MILLET_BINDER_GKI_H
++
++#ifdef CONFIG_MILLET_BINDER_GKI
++
++#include <linux/irq.h>
++#include <linux/interrupt.h>
++#include <linux/preempt.h>
++#include "../xiaomi/millet/millet.h"
++#include "../xiaomi/millet/binder_oem.h"
++
++extern bool millet_binder_switch;
++extern unsigned int millet_debug;
++
++static struct hlist_head *millet_binder_hhead;
++static struct mutex *millet_binder_lock;
++static bool millet_binder_bgot;
++
++static struct oem_binder_hook oem_binder_hook_set = {
++	.oem_wahead_thresh = 0,
++	.oem_wahead_space = 0,
++	.oem_reply_hook = NULL,
++	.oem_trans_hook = NULL,
++	.oem_wait4_hook = NULL,
++	.oem_query_st_hook = NULL,
++	.oem_buf_overflow_hook = NULL,
++};
++
++static enum BINDER_STAT millet_query_binder_stat(struct binder_proc *proc)
++{
++	struct rb_node *n = NULL;
++	struct binder_thread *thread = NULL;
++	enum BINDER_STAT stat;
++
++	if (!oem_binder_hook_set.oem_query_st_hook)
++		return BINDER_IN_IDLE;
++
++	if (!proc->tsk)
++		return BINDER_IN_IDLE;
++
++	binder_inner_proc_lock(proc);
++	if (proc->tsk && !binder_worklist_empty_ilocked(&proc->todo)) {
++		stat = BINDER_PROC_IN_BUSY;
++		goto busy;
++	}
++
++	for (n = rb_first(&proc->threads); n != NULL; n = rb_next(n)) {
++		thread = rb_entry(n, struct binder_thread, rb_node);
++		if (!thread->task)
++			continue;
++
++		if (!binder_worklist_empty_ilocked(&thread->todo)) {
++			stat = BINDER_THREAD_IN_BUSY;
++			goto busy;
++		}
++
++		if (!thread->transaction_stack)
++			continue;
++
++		spin_lock(&thread->transaction_stack->lock);
++		if (thread->transaction_stack->to_thread == thread) {
++			stat = BINDER_IN_TRANSACTION;
++			spin_unlock(&thread->transaction_stack->lock);
++			goto busy;
++		}
++		spin_unlock(&thread->transaction_stack->lock);
++	}
++
++	binder_inner_proc_unlock(proc);
++	return BINDER_IN_IDLE;
++busy:
++	binder_inner_proc_unlock(proc);
++	return stat;
++}
++
++static enum BINDER_STAT millet_query_binder_stat_new(struct binder_proc *proc)
++{
++	struct rb_node *n = NULL;
++	struct binder_thread *thread = NULL;
++	enum BINDER_STAT stat;
++	struct binder_work *w = NULL;
++	struct binder_transaction *btrans = NULL;
++	int need_reply = -1;
++
++	if (!oem_binder_hook_set.oem_query_st_hook)
++		return BINDER_IN_IDLE;
++
++	if (!proc->tsk)
++		return BINDER_IN_IDLE;
++
++	binder_inner_proc_lock(proc);
++	if (proc->tsk && !binder_worklist_empty_ilocked(&proc->todo)) {
++		list_for_each_entry(w, &proc->todo, entry) {
++			if (w != NULL && w->type == BINDER_WORK_TRANSACTION) {
++				btrans = container_of(w, struct binder_transaction, work);
++				spin_lock(&btrans->lock);
++				if (btrans->to_thread == thread)
++					need_reply = (int)(btrans->need_reply == 1);
++				spin_unlock(&btrans->lock);
++				if (need_reply == 1) {
++					stat = BINDER_PROC_IN_BUSY;
++					goto busy;
++				}
++			}
++		}
++	}
++
++	for (n = rb_first(&proc->threads); n != NULL; n = rb_next(n)) {
++		thread = rb_entry(n, struct binder_thread, rb_node);
++		if (!thread->task)
++			continue;
++
++		if (!binder_worklist_empty_ilocked(&thread->todo)) {
++			list_for_each_entry(w, &thread->todo, entry) {
++				if (w != NULL && w->type == BINDER_WORK_TRANSACTION) {
++					btrans = container_of(w, struct binder_transaction, work);
++					spin_lock(&btrans->lock);
++					if (btrans->to_thread == thread)
++						need_reply = (int)(btrans->need_reply == 1);
++					spin_unlock(&btrans->lock);
++					if (need_reply == 1) {
++						stat = BINDER_THREAD_IN_BUSY;
++						goto busy;
++					}
++				}
++			}
++		}
++
++		btrans = thread->transaction_stack;
++		if (!btrans)
++			continue;
++
++		spin_lock(&thread->transaction_stack->lock);
++		if (thread->transaction_stack->to_thread == thread) {
++			need_reply = (int)(btrans->need_reply == 1);
++			if (need_reply == 1) {
++				stat = BINDER_IN_TRANSACTION;
++				spin_unlock(&thread->transaction_stack->lock);
++				goto busy;
++			}
++		}
++		spin_unlock(&thread->transaction_stack->lock);
++	}
++
++	binder_inner_proc_unlock(proc);
++	return BINDER_IN_IDLE;
++busy:
++	binder_inner_proc_unlock(proc);
++	return stat;
++}
++
++int reset_isfrozen(int uid, int pid, int found, struct binder_proc *proc)
++{
++	int flag = 0;
++
++	if (!millet_binder_lock || !millet_binder_hhead || !proc)
++		return flag;
++	if (in_interrupt() || in_irq() || in_softirq() || preempt_count() >= 1)
++		return flag;
++
++	mutex_lock(millet_binder_lock);
++	binder_inner_proc_lock(proc);
++	if (proc->tsk && !proc->is_frozen) {
++		flag = 2;
++	} else if (found && proc->tsk && proc->is_frozen) {
++		flag = 1;
++		proc->is_frozen = false;
++	}
++	binder_inner_proc_unlock(proc);
++	mutex_unlock(millet_binder_lock);
++	return flag;
++}
++EXPORT_SYMBOL_GPL(reset_isfrozen);
++
++void query_binder_app_stat(int uid)
++{
++	struct binder_proc *proc;
++	bool idle_f = true;
++	enum BINDER_STAT stat;
++
++	if (!oem_binder_hook_set.oem_query_st_hook ||
++	    !millet_binder_lock || !millet_binder_hhead)
++		return;
++
++	mutex_lock(millet_binder_lock);
++	hlist_for_each_entry(proc, millet_binder_hhead, proc_node) {
++		if (proc != NULL && proc->tsk &&
++		    (task_uid(proc->tsk).val == uid)) {
++			if (millet_binder_switch)
++				stat = millet_query_binder_stat_new(proc);
++			else
++				stat = millet_query_binder_stat(proc);
++			if (stat != BINDER_IN_IDLE)
++				idle_f = false;
++		}
++	}
++
++	stat = idle_f ? BINDER_IN_IDLE : BINDER_IN_BUSY;
++	oem_binder_hook_set.oem_query_st_hook(uid, current, 0, current->pid, stat);
++	mutex_unlock(millet_binder_lock);
++}
++EXPORT_SYMBOL_GPL(query_binder_app_stat);
++
++static struct task_struct *millet_binder_buff_owner(size_t *free_async_space)
++{
++	struct binder_alloc *alloc;
++	struct binder_proc *proc;
++
++	if (!free_async_space)
++		return NULL;
++
++	alloc = container_of(free_async_space, struct binder_alloc, free_async_space);
++	proc = container_of(alloc, struct binder_proc, alloc);
++	return proc->tsk;
++}
++
++void mi_binder_alloc_new_buf_locked(size_t size, size_t *free_async_space,
++				    int is_async)
++{
++	if (oem_binder_hook_set.oem_buf_overflow_hook && is_async &&
++	    ((*free_async_space < oem_binder_hook_set.oem_wahead_thresh *
++	      (size + sizeof(struct binder_buffer))) ||
++	     (*free_async_space < oem_binder_hook_set.oem_wahead_space))) {
++		struct task_struct *owner = millet_binder_buff_owner(free_async_space);
++
++		if (owner)
++			oem_binder_hook_set.oem_buf_overflow_hook(owner, current,
++								  current->pid, false, 0);
++	}
++}
++
++static void mi_binder_replay(struct binder_proc *target_proc,
++			     struct binder_proc *proc,
++			     struct binder_thread *thread,
++			     struct binder_transaction_data *tr)
++{
++	if (oem_binder_hook_set.oem_reply_hook && target_proc && target_proc->tsk)
++		oem_binder_hook_set.oem_reply_hook(target_proc->tsk, proc->tsk,
++						   thread->pid,
++						   tr->flags & TF_ONE_WAY,
++						   tr->code);
++}
++
++static void mi_binder_transaction(struct binder_proc *target_proc,
++				  struct binder_proc *proc,
++				  struct binder_thread *thread,
++				  struct binder_transaction_data *tr)
++{
++	bool preempt_flag = false;
++
++	if (preempt_count() == 1) {
++		preempt_flag = true;
++		preempt_enable();
++	}
++	if (oem_binder_hook_set.oem_trans_hook && target_proc && target_proc->tsk)
++		oem_binder_hook_set.oem_trans_hook(target_proc->tsk, proc->tsk,
++						   thread->pid,
++						   tr->flags & TF_ONE_WAY,
++						   tr->code, target_proc);
++	if (preempt_flag)
++		preempt_disable();
++
++	if (millet_debug) {
++		char buf_data[TOKEN_BUFF_SIZE];
++		size_t buf_data_size;
++		char buf[TOKEN_BUFF_SIZE] = { 0 };
++		int i = 0, j = 0;
++
++		if ((tr->flags & TF_ONE_WAY) && target_proc && target_proc->tsk &&
++		    (task_uid(target_proc->tsk).val > 10000) &&
++		    frozen_task_group(target_proc->tsk)) {
++			buf_data_size = tr->data_size > TOKEN_BUFF_SIZE ?
++					TOKEN_BUFF_SIZE : tr->data_size;
++			if (!copy_from_user(buf_data,
++					    (void __user *)(uintptr_t)tr->data.ptr.buffer,
++					    buf_data_size)) {
++				if (buf_data_size > TOKEN_OFFSET) {
++					char *p = buf_data + TOKEN_OFFSET;
++
++					j = TOKEN_OFFSET + 1;
++					while (i < TOKEN_BUFF_SIZE && j < buf_data_size && *p != '\0') {
++						buf[i++] = *p;
++						j += 2;
++						p += 2;
++					}
++					if (i == TOKEN_BUFF_SIZE)
++						buf[i - 1] = '\0';
++				}
++				pr_err("millet_kernel calleruid:%d callerPid:%d targetUid:%d targetPid:%d code:%d desc:%s\n",
++				       task_uid(proc->tsk).val, task_tgid_nr(proc->tsk),
++				       task_uid(target_proc->tsk).val, task_tgid_nr(target_proc->tsk),
++				       tr->code, buf);
++			}
++		}
++	}
++}
++
++static void mi_binder_wait_for_work(bool do_proc_work,
++				    struct binder_thread *thread,
++				    struct binder_proc *proc)
++{
++	struct task_struct *dst;
++	unsigned int flags;
++	unsigned int code;
++
++	if (!thread->transaction_stack)
++		return;
++
++	spin_lock(&thread->transaction_stack->lock);
++	if (oem_binder_hook_set.oem_wait4_hook &&
++	    !thread->is_dead &&
++	    thread->transaction_stack &&
++	    thread->transaction_stack->to_proc &&
++	    thread->transaction_stack->to_proc->tsk) {
++		dst = thread->transaction_stack->to_proc->tsk;
++		flags = thread->transaction_stack->flags;
++		code = thread->transaction_stack->code;
++		get_task_struct(dst);
++		spin_unlock(&thread->transaction_stack->lock);
++	} else {
++		spin_unlock(&thread->transaction_stack->lock);
++		return;
++	}
++	oem_binder_hook_set.oem_wait4_hook(dst, proc->tsk, thread->pid,
++					   flags & TF_ONE_WAY, code);
++	put_task_struct(dst);
++}
++
++static void mi_get_hhead_and_lock(struct hlist_head *hhead, struct mutex *lock)
++{
++	if (!millet_binder_bgot) {
++		if (hhead)
++			millet_binder_hhead = hhead;
++		if (lock)
++			millet_binder_lock = lock;
++		millet_binder_bgot = true;
++	}
++}
++
++void oem_register_binder_hook(struct oem_binder_hook *set)
++{
++	if (!set)
++		return;
++
++	oem_binder_hook_set.oem_wahead_thresh = set->oem_wahead_thresh;
++	oem_binder_hook_set.oem_wahead_space = set->oem_wahead_space;
++	oem_binder_hook_set.oem_reply_hook = set->oem_reply_hook;
++	oem_binder_hook_set.oem_trans_hook = set->oem_trans_hook;
++	oem_binder_hook_set.oem_wait4_hook = set->oem_wait4_hook;
++	oem_binder_hook_set.oem_query_st_hook = set->oem_query_st_hook;
++	oem_binder_hook_set.oem_buf_overflow_hook = set->oem_buf_overflow_hook;
++}
++EXPORT_SYMBOL_GPL(oem_register_binder_hook);
++
++#endif /* CONFIG_MILLET_BINDER_GKI */
++#endif /* _MILLET_BINDER_GKI_H */
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+index 29a6a7d577..57647a78f7 100644
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -664,6 +664,13 @@ source "drivers/misc/ocxl/Kconfig"
+ source "drivers/misc/cardreader/Kconfig"
+ source "drivers/misc/fpr_FingerprintCard/Kconfig"
+ source "drivers/misc/qrc/Kconfig"
++config NTSYNC
++	tristate "NT synchronization primitive emulation"
++	help
++	  This module provides kernel support for emulation of Windows NT
++	  synchronization primitives (/dev/ntsync), improving Wine/Proton/
++	  Winlator performance. Backported from Linux 6.11 (shuntian-x-oss).
++
+ endmenu
+ 
+ config OKL4_USER_VIPC
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index 719382add1..85fa33fc48 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -82,3 +82,4 @@ obj-$(CONFIG_KINECTICS_XR_NORDIC) += kxrctrl/
+ obj-$(CONFIG_HALL_AKM09970)	+= akm09970.o
+ obj-$(CONFIG_MOTOR_DRV8846)	+= drv8846.o
+ obj-$(CONFIG_SPI_XIAOMI_TP)	+= spi-xiaomi-tp.o
++obj-$(CONFIG_NTSYNC)		+= ntsync.o
+diff --git a/drivers/misc/ntsync.c b/drivers/misc/ntsync.c
+new file mode 100644
+index 0000000000..256ec08e5d
+--- /dev/null
++++ b/drivers/misc/ntsync.c
+@@ -0,0 +1,1233 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * ntsync.c - Kernel driver for NT synchronization primitives
++ *
++ * Copyright (C) 2024 Elizabeth Figura <zfigura@codeweavers.com>
++ */
++
++#include <linux/anon_inodes.h>
++#include <linux/atomic.h>
++#include <linux/file.h>
++#include <linux/fs.h>
++#include <linux/hrtimer.h>
++#include <linux/ktime.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/overflow.h>
++#include <linux/sched.h>
++#include <linux/sched/signal.h>
++#include <linux/slab.h>
++#include <linux/spinlock.h>
++#include <uapi/linux/ntsync.h>
++
++#ifndef lockdep_assert
++#define lockdep_assert(cond) do { } while (0)
++#endif
++#ifndef LOCK_STATE_NOT_HELD
++#define LOCK_STATE_NOT_HELD 0
++#endif
++#ifndef lockdep_is_held
++#define lockdep_is_held(lock) (1)
++#endif
++
++#define NTSYNC_NAME	"ntsync"
++
++enum ntsync_type {
++	NTSYNC_TYPE_SEM,
++	NTSYNC_TYPE_MUTEX,
++	NTSYNC_TYPE_EVENT,
++};
++
++/* Built-in 4.19 calls schedule_hrtimeout_range_clock() directly. */
++
++/*
++ * Individual synchronization primitives are represented by
++ * struct ntsync_obj, and each primitive is backed by a file.
++ *
++ * The whole namespace is represented by a struct ntsync_device also
++ * backed by a file.
++ *
++ * Both rely on struct file for reference counting. Individual
++ * ntsync_obj objects take a reference to the device when created.
++ * Wait operations take a reference to each object being waited on for
++ * the duration of the wait.
++ */
++
++struct ntsync_obj {
++	spinlock_t lock;
++	int dev_locked;
++
++	enum ntsync_type type;
++
++	struct file *file;
++	struct ntsync_device *dev;
++
++	/* The following fields are protected by the object lock. */
++	union {
++		struct {
++			__u32 count;
++			__u32 max;
++		} sem;
++		struct {
++			__u32 count;
++			pid_t owner;
++			bool ownerdead;
++		} mutex;
++		struct {
++			bool manual;
++			bool signaled;
++		} event;
++	} u;
++
++	/*
++	 * any_waiters is protected by the object lock, but all_waiters is
++	 * protected by the device wait_all_lock.
++	 */
++	struct list_head any_waiters;
++	struct list_head all_waiters;
++
++	/*
++	 * Hint describing how many tasks are queued on this object in a
++	 * wait-all operation.
++	 *
++	 * Any time we do a wake, we may need to wake "all" waiters as well as
++	 * "any" waiters. In order to atomically wake "all" waiters, we must
++	 * lock all of the objects, and that means grabbing the wait_all_lock
++	 * below (and, due to lock ordering rules, before locking this object).
++	 * However, wait-all is a rare operation, and grabbing the wait-all
++	 * lock for every wake would create unnecessary contention.
++	 * Therefore we first check whether all_hint is zero, and, if it is,
++	 * we skip trying to wake "all" waiters.
++	 *
++	 * Since wait requests must originate from user-space threads, we're
++	 * limited here by PID_MAX_LIMIT, so there's no risk of overflow.
++	 */
++	atomic_t all_hint;
++};
++
++struct ntsync_q_entry {
++	struct list_head node;
++	struct ntsync_q *q;
++	struct ntsync_obj *obj;
++	__u32 index;
++};
++
++struct ntsync_q {
++	struct task_struct *task;
++	__u32 owner;
++
++	/*
++	 * Protected via atomic_try_cmpxchg(). Only the thread that wins the
++	 * compare-and-swap may actually change object states and wake this
++	 * task.
++	 */
++	atomic_t signaled;
++
++	bool all;
++	bool ownerdead;
++	__u32 count;
++	struct ntsync_q_entry entries[];
++};
++
++struct ntsync_device {
++	/*
++	 * Wait-all operations must atomically grab all objects, and be totally
++	 * ordered with respect to each other and wait-any operations.
++	 * If one thread is trying to acquire several objects, another thread
++	 * cannot touch the object at the same time.
++	 *
++	 * This device-wide lock is used to serialize wait-for-all
++	 * operations, and operations on an object that is involved in a
++	 * wait-for-all.
++	 */
++	struct mutex wait_all_lock;
++
++	struct file *file;
++};
++
++/*
++ * Single objects are locked using obj->lock.
++ *
++ * Multiple objects are 'locked' while holding dev->wait_all_lock.
++ * In this case however, individual objects are not locked by holding
++ * obj->lock, but by setting obj->dev_locked.
++ *
++ * This means that in order to lock a single object, the sequence is slightly
++ * more complicated than usual. Specifically it needs to check obj->dev_locked
++ * after acquiring obj->lock, if set, it needs to drop the lock and acquire
++ * dev->wait_all_lock in order to serialize against the multi-object operation.
++ */
++
++static void dev_lock_obj(struct ntsync_device *dev, struct ntsync_obj *obj)
++{
++	lockdep_assert_held(&dev->wait_all_lock);
++	lockdep_assert(obj->dev == dev);
++	spin_lock(&obj->lock);
++	/*
++	 * By setting obj->dev_locked inside obj->lock, it is ensured that
++	 * anyone holding obj->lock must see the value.
++	 */
++	obj->dev_locked = 1;
++	spin_unlock(&obj->lock);
++}
++
++static void dev_unlock_obj(struct ntsync_device *dev, struct ntsync_obj *obj)
++{
++	lockdep_assert_held(&dev->wait_all_lock);
++	lockdep_assert(obj->dev == dev);
++	spin_lock(&obj->lock);
++	obj->dev_locked = 0;
++	spin_unlock(&obj->lock);
++}
++
++static void obj_lock(struct ntsync_obj *obj)
++{
++	struct ntsync_device *dev = obj->dev;
++
++	for (;;) {
++		spin_lock(&obj->lock);
++		if (likely(!obj->dev_locked))
++			break;
++
++		spin_unlock(&obj->lock);
++		mutex_lock(&dev->wait_all_lock);
++		spin_lock(&obj->lock);
++		/*
++		 * obj->dev_locked should be set and released under the same
++		 * wait_all_lock section, since we now own this lock, it should
++		 * be clear.
++		 */
++		lockdep_assert(!obj->dev_locked);
++		spin_unlock(&obj->lock);
++		mutex_unlock(&dev->wait_all_lock);
++	}
++}
++
++static void obj_unlock(struct ntsync_obj *obj)
++{
++	spin_unlock(&obj->lock);
++}
++
++static bool ntsync_lock_obj(struct ntsync_device *dev, struct ntsync_obj *obj)
++{
++	bool all;
++
++	obj_lock(obj);
++	all = atomic_read(&obj->all_hint);
++	if (unlikely(all)) {
++		obj_unlock(obj);
++		mutex_lock(&dev->wait_all_lock);
++		dev_lock_obj(dev, obj);
++	}
++
++	return all;
++}
++
++static void ntsync_unlock_obj(struct ntsync_device *dev, struct ntsync_obj *obj, bool all)
++{
++	if (all) {
++		dev_unlock_obj(dev, obj);
++		mutex_unlock(&dev->wait_all_lock);
++	} else {
++		obj_unlock(obj);
++	}
++}
++
++#define ntsync_assert_held(obj) \
++	lockdep_assert((lockdep_is_held(&(obj)->lock) != LOCK_STATE_NOT_HELD) || \
++		       ((lockdep_is_held(&(obj)->dev->wait_all_lock) != LOCK_STATE_NOT_HELD) && \
++			(obj)->dev_locked))
++
++static bool is_signaled(struct ntsync_obj *obj, __u32 owner)
++{
++	ntsync_assert_held(obj);
++
++	switch (obj->type) {
++	case NTSYNC_TYPE_SEM:
++		return !!obj->u.sem.count;
++	case NTSYNC_TYPE_MUTEX:
++		if (obj->u.mutex.owner && obj->u.mutex.owner != owner)
++			return false;
++		return obj->u.mutex.count < UINT_MAX;
++	case NTSYNC_TYPE_EVENT:
++		return obj->u.event.signaled;
++	}
++
++	WARN(1, "bad object type %#x\n", obj->type);
++	return false;
++}
++
++/*
++ * "locked_obj" is an optional pointer to an object which is already locked and
++ * should not be locked again. This is necessary so that changing an object's
++ * state and waking it can be a single atomic operation.
++ */
++static void try_wake_all(struct ntsync_device *dev, struct ntsync_q *q,
++			 struct ntsync_obj *locked_obj)
++{
++	__u32 count = q->count;
++	bool can_wake = true;
++	int signaled = -1;
++	__u32 i;
++
++	lockdep_assert_held(&dev->wait_all_lock);
++	if (locked_obj)
++		lockdep_assert(locked_obj->dev_locked);
++
++	for (i = 0; i < count; i++) {
++		if (q->entries[i].obj != locked_obj)
++			dev_lock_obj(dev, q->entries[i].obj);
++	}
++
++	for (i = 0; i < count; i++) {
++		if (!is_signaled(q->entries[i].obj, q->owner)) {
++			can_wake = false;
++			break;
++		}
++	}
++
++	if (can_wake && atomic_try_cmpxchg(&q->signaled, &signaled, 0)) {
++		for (i = 0; i < count; i++) {
++			struct ntsync_obj *obj = q->entries[i].obj;
++
++			switch (obj->type) {
++			case NTSYNC_TYPE_SEM:
++				obj->u.sem.count--;
++				break;
++			case NTSYNC_TYPE_MUTEX:
++				if (obj->u.mutex.ownerdead)
++					q->ownerdead = true;
++				obj->u.mutex.ownerdead = false;
++				obj->u.mutex.count++;
++				obj->u.mutex.owner = q->owner;
++				break;
++			case NTSYNC_TYPE_EVENT:
++				if (!obj->u.event.manual)
++					obj->u.event.signaled = false;
++				break;
++			}
++		}
++		wake_up_process(q->task);
++	}
++
++	for (i = 0; i < count; i++) {
++		if (q->entries[i].obj != locked_obj)
++			dev_unlock_obj(dev, q->entries[i].obj);
++	}
++}
++
++static void try_wake_all_obj(struct ntsync_device *dev, struct ntsync_obj *obj)
++{
++	struct ntsync_q_entry *entry;
++
++	lockdep_assert_held(&dev->wait_all_lock);
++	lockdep_assert(obj->dev_locked);
++
++	list_for_each_entry(entry, &obj->all_waiters, node)
++		try_wake_all(dev, entry->q, obj);
++}
++
++static void try_wake_any_sem(struct ntsync_obj *sem)
++{
++	struct ntsync_q_entry *entry;
++
++	ntsync_assert_held(sem);
++	lockdep_assert(sem->type == NTSYNC_TYPE_SEM);
++
++	list_for_each_entry(entry, &sem->any_waiters, node) {
++		struct ntsync_q *q = entry->q;
++		int signaled = -1;
++
++		if (!sem->u.sem.count)
++			break;
++
++		if (atomic_try_cmpxchg(&q->signaled, &signaled, entry->index)) {
++			sem->u.sem.count--;
++			wake_up_process(q->task);
++		}
++	}
++}
++
++static void try_wake_any_mutex(struct ntsync_obj *mutex)
++{
++	struct ntsync_q_entry *entry;
++
++	ntsync_assert_held(mutex);
++	lockdep_assert(mutex->type == NTSYNC_TYPE_MUTEX);
++
++	list_for_each_entry(entry, &mutex->any_waiters, node) {
++		struct ntsync_q *q = entry->q;
++		int signaled = -1;
++
++		if (mutex->u.mutex.count == UINT_MAX)
++			break;
++		if (mutex->u.mutex.owner && mutex->u.mutex.owner != q->owner)
++			continue;
++
++		if (atomic_try_cmpxchg(&q->signaled, &signaled, entry->index)) {
++			if (mutex->u.mutex.ownerdead)
++				q->ownerdead = true;
++			mutex->u.mutex.ownerdead = false;
++			mutex->u.mutex.count++;
++			mutex->u.mutex.owner = q->owner;
++			wake_up_process(q->task);
++		}
++	}
++}
++
++static void try_wake_any_event(struct ntsync_obj *event)
++{
++	struct ntsync_q_entry *entry;
++
++	ntsync_assert_held(event);
++	lockdep_assert(event->type == NTSYNC_TYPE_EVENT);
++
++	list_for_each_entry(entry, &event->any_waiters, node) {
++		struct ntsync_q *q = entry->q;
++		int signaled = -1;
++
++		if (!event->u.event.signaled)
++			break;
++
++		if (atomic_try_cmpxchg(&q->signaled, &signaled, entry->index)) {
++			if (!event->u.event.manual)
++				event->u.event.signaled = false;
++			wake_up_process(q->task);
++		}
++	}
++}
++
++/*
++ * Actually change the semaphore state, returning -EOVERFLOW if it is made
++ * invalid.
++ */
++static int release_sem_state(struct ntsync_obj *sem, __u32 count)
++{
++	__u32 sum;
++
++	ntsync_assert_held(sem);
++
++	if (check_add_overflow(sem->u.sem.count, count, &sum) ||
++	    sum > sem->u.sem.max)
++		return -EOVERFLOW;
++
++	sem->u.sem.count = sum;
++	return 0;
++}
++
++static int ntsync_sem_release(struct ntsync_obj *sem, void __user *argp)
++{
++	struct ntsync_device *dev = sem->dev;
++	__u32 __user *user_args = argp;
++	__u32 prev_count;
++	__u32 args;
++	bool all;
++	int ret;
++
++	if (copy_from_user(&args, argp, sizeof(args)))
++		return -EFAULT;
++
++	if (sem->type != NTSYNC_TYPE_SEM)
++		return -EINVAL;
++
++	all = ntsync_lock_obj(dev, sem);
++
++	prev_count = sem->u.sem.count;
++	ret = release_sem_state(sem, args);
++	if (!ret) {
++		if (all)
++			try_wake_all_obj(dev, sem);
++		try_wake_any_sem(sem);
++	}
++
++	ntsync_unlock_obj(dev, sem, all);
++
++	if (!ret && put_user(prev_count, user_args))
++		ret = -EFAULT;
++
++	return ret;
++}
++
++/*
++ * Actually change the mutex state, returning -EPERM if not the owner.
++ */
++static int unlock_mutex_state(struct ntsync_obj *mutex,
++			      const struct ntsync_mutex_args *args)
++{
++	ntsync_assert_held(mutex);
++
++	if (mutex->u.mutex.owner != args->owner)
++		return -EPERM;
++
++	if (!--mutex->u.mutex.count)
++		mutex->u.mutex.owner = 0;
++	return 0;
++}
++
++static int ntsync_mutex_unlock(struct ntsync_obj *mutex, void __user *argp)
++{
++	struct ntsync_mutex_args __user *user_args = argp;
++	struct ntsync_device *dev = mutex->dev;
++	struct ntsync_mutex_args args;
++	__u32 prev_count;
++	bool all;
++	int ret;
++
++	if (copy_from_user(&args, argp, sizeof(args)))
++		return -EFAULT;
++	if (!args.owner)
++		return -EINVAL;
++
++	if (mutex->type != NTSYNC_TYPE_MUTEX)
++		return -EINVAL;
++
++	all = ntsync_lock_obj(dev, mutex);
++
++	prev_count = mutex->u.mutex.count;
++	ret = unlock_mutex_state(mutex, &args);
++	if (!ret) {
++		if (all)
++			try_wake_all_obj(dev, mutex);
++		try_wake_any_mutex(mutex);
++	}
++
++	ntsync_unlock_obj(dev, mutex, all);
++
++	if (!ret && put_user(prev_count, &user_args->count))
++		ret = -EFAULT;
++
++	return ret;
++}
++
++/*
++ * Actually change the mutex state to mark its owner as dead,
++ * returning -EPERM if not the owner.
++ */
++static int kill_mutex_state(struct ntsync_obj *mutex, __u32 owner)
++{
++	ntsync_assert_held(mutex);
++
++	if (mutex->u.mutex.owner != owner)
++		return -EPERM;
++
++	mutex->u.mutex.ownerdead = true;
++	mutex->u.mutex.owner = 0;
++	mutex->u.mutex.count = 0;
++	return 0;
++}
++
++static int ntsync_mutex_kill(struct ntsync_obj *mutex, void __user *argp)
++{
++	struct ntsync_device *dev = mutex->dev;
++	__u32 owner;
++	bool all;
++	int ret;
++
++	if (get_user(owner, (__u32 __user *)argp))
++		return -EFAULT;
++	if (!owner)
++		return -EINVAL;
++
++	if (mutex->type != NTSYNC_TYPE_MUTEX)
++		return -EINVAL;
++
++	all = ntsync_lock_obj(dev, mutex);
++
++	ret = kill_mutex_state(mutex, owner);
++	if (!ret) {
++		if (all)
++			try_wake_all_obj(dev, mutex);
++		try_wake_any_mutex(mutex);
++	}
++
++	ntsync_unlock_obj(dev, mutex, all);
++
++	return ret;
++}
++
++static int ntsync_event_set(struct ntsync_obj *event, void __user *argp, bool pulse)
++{
++	struct ntsync_device *dev = event->dev;
++	__u32 prev_state;
++	bool all;
++
++	if (event->type != NTSYNC_TYPE_EVENT)
++		return -EINVAL;
++
++	all = ntsync_lock_obj(dev, event);
++
++	prev_state = event->u.event.signaled;
++	event->u.event.signaled = true;
++	if (all)
++		try_wake_all_obj(dev, event);
++	try_wake_any_event(event);
++	if (pulse)
++		event->u.event.signaled = false;
++
++	ntsync_unlock_obj(dev, event, all);
++
++	if (put_user(prev_state, (__u32 __user *)argp))
++		return -EFAULT;
++
++	return 0;
++}
++
++static int ntsync_event_reset(struct ntsync_obj *event, void __user *argp)
++{
++	struct ntsync_device *dev = event->dev;
++	__u32 prev_state;
++	bool all;
++
++	if (event->type != NTSYNC_TYPE_EVENT)
++		return -EINVAL;
++
++	all = ntsync_lock_obj(dev, event);
++
++	prev_state = event->u.event.signaled;
++	event->u.event.signaled = false;
++
++	ntsync_unlock_obj(dev, event, all);
++
++	if (put_user(prev_state, (__u32 __user *)argp))
++		return -EFAULT;
++
++	return 0;
++}
++
++static int ntsync_sem_read(struct ntsync_obj *sem, void __user *argp)
++{
++	struct ntsync_sem_args __user *user_args = argp;
++	struct ntsync_device *dev = sem->dev;
++	struct ntsync_sem_args args;
++	bool all;
++
++	if (sem->type != NTSYNC_TYPE_SEM)
++		return -EINVAL;
++
++	all = ntsync_lock_obj(dev, sem);
++
++	args.count = sem->u.sem.count;
++	args.max = sem->u.sem.max;
++
++	ntsync_unlock_obj(dev, sem, all);
++
++	if (copy_to_user(user_args, &args, sizeof(args)))
++		return -EFAULT;
++	return 0;
++}
++
++static int ntsync_mutex_read(struct ntsync_obj *mutex, void __user *argp)
++{
++	struct ntsync_mutex_args __user *user_args = argp;
++	struct ntsync_device *dev = mutex->dev;
++	struct ntsync_mutex_args args;
++	bool all;
++	int ret;
++
++	if (mutex->type != NTSYNC_TYPE_MUTEX)
++		return -EINVAL;
++
++	all = ntsync_lock_obj(dev, mutex);
++
++	args.count = mutex->u.mutex.count;
++	args.owner = mutex->u.mutex.owner;
++	ret = mutex->u.mutex.ownerdead ? -EOWNERDEAD : 0;
++
++	ntsync_unlock_obj(dev, mutex, all);
++
++	if (copy_to_user(user_args, &args, sizeof(args)))
++		return -EFAULT;
++	return ret;
++}
++
++static int ntsync_event_read(struct ntsync_obj *event, void __user *argp)
++{
++	struct ntsync_event_args __user *user_args = argp;
++	struct ntsync_device *dev = event->dev;
++	struct ntsync_event_args args;
++	bool all;
++
++	if (event->type != NTSYNC_TYPE_EVENT)
++		return -EINVAL;
++
++	all = ntsync_lock_obj(dev, event);
++
++	args.manual = event->u.event.manual;
++	args.signaled = event->u.event.signaled;
++
++	ntsync_unlock_obj(dev, event, all);
++
++	if (copy_to_user(user_args, &args, sizeof(args)))
++		return -EFAULT;
++	return 0;
++}
++
++static void ntsync_free_obj(struct ntsync_obj *obj)
++{
++	fput(obj->dev->file);
++	kfree(obj);
++}
++
++static int ntsync_obj_release(struct inode *inode, struct file *file)
++{
++	ntsync_free_obj(file->private_data);
++	return 0;
++}
++
++static long ntsync_obj_ioctl(struct file *file, unsigned int cmd,
++			     unsigned long parm)
++{
++	struct ntsync_obj *obj = file->private_data;
++	void __user *argp = (void __user *)parm;
++
++	switch (cmd) {
++	case NTSYNC_IOC_SEM_RELEASE:
++		return ntsync_sem_release(obj, argp);
++	case NTSYNC_IOC_SEM_READ:
++		return ntsync_sem_read(obj, argp);
++	case NTSYNC_IOC_MUTEX_UNLOCK:
++		return ntsync_mutex_unlock(obj, argp);
++	case NTSYNC_IOC_MUTEX_KILL:
++		return ntsync_mutex_kill(obj, argp);
++	case NTSYNC_IOC_MUTEX_READ:
++		return ntsync_mutex_read(obj, argp);
++	case NTSYNC_IOC_EVENT_SET:
++		return ntsync_event_set(obj, argp, false);
++	case NTSYNC_IOC_EVENT_RESET:
++		return ntsync_event_reset(obj, argp);
++	case NTSYNC_IOC_EVENT_PULSE:
++		return ntsync_event_set(obj, argp, true);
++	case NTSYNC_IOC_EVENT_READ:
++		return ntsync_event_read(obj, argp);
++	default:
++		return -ENOIOCTLCMD;
++	}
++}
++
++static const struct file_operations ntsync_obj_fops = {
++	.owner		= THIS_MODULE,
++	.release	= ntsync_obj_release,
++	.unlocked_ioctl	= ntsync_obj_ioctl,
++	.compat_ioctl	= compat_ptr_ioctl,
++};
++
++static struct ntsync_obj *ntsync_alloc_obj(struct ntsync_device *dev,
++					   enum ntsync_type type)
++{
++	struct ntsync_obj *obj;
++
++	obj = kzalloc(sizeof(*obj), GFP_KERNEL);
++	if (!obj)
++		return NULL;
++	obj->type = type;
++	obj->dev = dev;
++	get_file(dev->file);
++	spin_lock_init(&obj->lock);
++	INIT_LIST_HEAD(&obj->any_waiters);
++	INIT_LIST_HEAD(&obj->all_waiters);
++	atomic_set(&obj->all_hint, 0);
++
++	return obj;
++}
++
++static int ntsync_obj_get_fd(struct ntsync_obj *obj)
++{
++	struct file *file;
++	int fd;
++
++	fd = get_unused_fd_flags(O_CLOEXEC);
++	if (fd < 0)
++		return fd;
++	file = anon_inode_getfile("ntsync", &ntsync_obj_fops, obj, O_RDWR);
++	if (IS_ERR(file)) {
++		put_unused_fd(fd);
++		return PTR_ERR(file);
++	}
++	obj->file = file;
++	fd_install(fd, file);
++
++	return fd;
++}
++
++static int ntsync_create_sem(struct ntsync_device *dev, void __user *argp)
++{
++	struct ntsync_sem_args args;
++	struct ntsync_obj *sem;
++	int fd;
++
++	if (copy_from_user(&args, argp, sizeof(args)))
++		return -EFAULT;
++
++	if (args.count > args.max)
++		return -EINVAL;
++
++	sem = ntsync_alloc_obj(dev, NTSYNC_TYPE_SEM);
++	if (!sem)
++		return -ENOMEM;
++	sem->u.sem.count = args.count;
++	sem->u.sem.max = args.max;
++	fd = ntsync_obj_get_fd(sem);
++	if (fd < 0)
++		ntsync_free_obj(sem);
++
++	return fd;
++}
++
++static int ntsync_create_mutex(struct ntsync_device *dev, void __user *argp)
++{
++	struct ntsync_mutex_args args;
++	struct ntsync_obj *mutex;
++	int fd;
++
++	if (copy_from_user(&args, argp, sizeof(args)))
++		return -EFAULT;
++
++	if (!args.owner != !args.count)
++		return -EINVAL;
++
++	mutex = ntsync_alloc_obj(dev, NTSYNC_TYPE_MUTEX);
++	if (!mutex)
++		return -ENOMEM;
++	mutex->u.mutex.count = args.count;
++	mutex->u.mutex.owner = args.owner;
++	fd = ntsync_obj_get_fd(mutex);
++	if (fd < 0)
++		ntsync_free_obj(mutex);
++
++	return fd;
++}
++
++static int ntsync_create_event(struct ntsync_device *dev, void __user *argp)
++{
++	struct ntsync_event_args args;
++	struct ntsync_obj *event;
++	int fd;
++
++	if (copy_from_user(&args, argp, sizeof(args)))
++		return -EFAULT;
++
++	event = ntsync_alloc_obj(dev, NTSYNC_TYPE_EVENT);
++	if (!event)
++		return -ENOMEM;
++	event->u.event.manual = args.manual;
++	event->u.event.signaled = args.signaled;
++	fd = ntsync_obj_get_fd(event);
++	if (fd < 0)
++		ntsync_free_obj(event);
++
++	return fd;
++}
++
++static struct ntsync_obj *get_obj(struct ntsync_device *dev, int fd)
++{
++	struct file *file = fget(fd);
++	struct ntsync_obj *obj;
++
++	if (!file)
++		return NULL;
++
++	if (file->f_op != &ntsync_obj_fops) {
++		fput(file);
++		return NULL;
++	}
++
++	obj = file->private_data;
++	if (obj->dev != dev) {
++		fput(file);
++		return NULL;
++	}
++
++	return obj;
++}
++
++static void put_obj(struct ntsync_obj *obj)
++{
++	fput(obj->file);
++}
++
++static int ntsync_schedule(const struct ntsync_q *q, const struct ntsync_wait_args *args)
++{
++	ktime_t timeout = ns_to_ktime(args->timeout);
++	clockid_t clock = CLOCK_MONOTONIC;
++	ktime_t *timeout_ptr;
++	int ret = 0;
++
++	timeout_ptr = (args->timeout == U64_MAX ? NULL : &timeout);
++
++
++
++
++	if (args->flags & NTSYNC_WAIT_REALTIME)
++		clock = CLOCK_REALTIME;
++
++	do {
++		if (signal_pending(current)) {
++			ret = -ERESTARTSYS;
++			break;
++		}
++
++		set_current_state(TASK_INTERRUPTIBLE);
++		if (atomic_read(&q->signaled) != -1) {
++			ret = 0;
++			break;
++		}
++		ret = schedule_hrtimeout_range_clock(timeout_ptr, 0, HRTIMER_MODE_ABS, clock);
++	} while (ret < 0);
++	__set_current_state(TASK_RUNNING);
++
++	return ret;
++}
++
++/*
++ * Allocate and initialize the ntsync_q structure, but do not queue us yet.
++ */
++static int setup_wait(struct ntsync_device *dev,
++		      const struct ntsync_wait_args *args, bool all,
++		      struct ntsync_q **ret_q)
++{
++	int fds[NTSYNC_MAX_WAIT_COUNT + 1];
++	const __u32 count = args->count;
++	size_t size = array_size(count, sizeof(fds[0]));
++	struct ntsync_q *q;
++	__u32 total_count;
++	__u32 i, j;
++
++	if (args->pad || (args->flags & ~NTSYNC_WAIT_REALTIME))
++		return -EINVAL;
++
++	if (size >= sizeof(fds))
++		return -EINVAL;
++
++	total_count = count;
++	if (args->alert)
++		total_count++;
++
++	if (copy_from_user(fds, u64_to_user_ptr(args->objs), size))
++		return -EFAULT;
++	if (args->alert)
++		fds[count] = args->alert;
++
++	q = kmalloc(struct_size(q, entries, total_count), GFP_KERNEL);
++	if (!q)
++		return -ENOMEM;
++	q->task = current;
++	q->owner = args->owner;
++	atomic_set(&q->signaled, -1);
++	q->all = all;
++	q->ownerdead = false;
++	q->count = count;
++
++	for (i = 0; i < total_count; i++) {
++		struct ntsync_q_entry *entry = &q->entries[i];
++		struct ntsync_obj *obj = get_obj(dev, fds[i]);
++
++		if (!obj)
++			goto err;
++
++		if (all) {
++			/* Check that the objects are all distinct. */
++			for (j = 0; j < i; j++) {
++				if (obj == q->entries[j].obj) {
++					put_obj(obj);
++					goto err;
++				}
++			}
++		}
++
++		entry->obj = obj;
++		entry->q = q;
++		entry->index = i;
++	}
++
++	*ret_q = q;
++	return 0;
++
++err:
++	for (j = 0; j < i; j++)
++		put_obj(q->entries[j].obj);
++	kfree(q);
++	return -EINVAL;
++}
++
++static void try_wake_any_obj(struct ntsync_obj *obj)
++{
++	switch (obj->type) {
++	case NTSYNC_TYPE_SEM:
++		try_wake_any_sem(obj);
++		break;
++	case NTSYNC_TYPE_MUTEX:
++		try_wake_any_mutex(obj);
++		break;
++	case NTSYNC_TYPE_EVENT:
++		try_wake_any_event(obj);
++		break;
++	}
++}
++
++static int ntsync_wait_any(struct ntsync_device *dev, void __user *argp)
++{
++	struct ntsync_wait_args args;
++	__u32 i, total_count;
++	struct ntsync_q *q;
++	int signaled;
++	bool all;
++	int ret;
++
++	if (copy_from_user(&args, argp, sizeof(args)))
++		return -EFAULT;
++
++	ret = setup_wait(dev, &args, false, &q);
++	if (ret < 0)
++		return ret;
++
++	total_count = args.count;
++	if (args.alert)
++		total_count++;
++
++	/* queue ourselves */
++
++	for (i = 0; i < total_count; i++) {
++		struct ntsync_q_entry *entry = &q->entries[i];
++		struct ntsync_obj *obj = entry->obj;
++
++		all = ntsync_lock_obj(dev, obj);
++		list_add_tail(&entry->node, &obj->any_waiters);
++		ntsync_unlock_obj(dev, obj, all);
++	}
++
++	/*
++	 * Check if we are already signaled.
++	 *
++	 * Note that the API requires that normal objects are checked before
++	 * the alert event. Hence we queue the alert event last, and check
++	 * objects in order.
++	 */
++
++	for (i = 0; i < total_count; i++) {
++		struct ntsync_obj *obj = q->entries[i].obj;
++
++		if (atomic_read(&q->signaled) != -1)
++			break;
++
++		all = ntsync_lock_obj(dev, obj);
++		try_wake_any_obj(obj);
++		ntsync_unlock_obj(dev, obj, all);
++	}
++
++	/* sleep */
++
++	ret = ntsync_schedule(q, &args);
++
++	/* and finally, unqueue */
++
++	for (i = 0; i < total_count; i++) {
++		struct ntsync_q_entry *entry = &q->entries[i];
++		struct ntsync_obj *obj = entry->obj;
++
++		all = ntsync_lock_obj(dev, obj);
++		list_del(&entry->node);
++		ntsync_unlock_obj(dev, obj, all);
++
++		put_obj(obj);
++	}
++
++	signaled = atomic_read(&q->signaled);
++	if (signaled != -1) {
++		struct ntsync_wait_args __user *user_args = argp;
++
++		/* even if we caught a signal, we need to communicate success */
++		ret = q->ownerdead ? -EOWNERDEAD : 0;
++
++		if (put_user(signaled, &user_args->index))
++			ret = -EFAULT;
++	} else if (!ret) {
++		ret = -ETIMEDOUT;
++	}
++
++	kfree(q);
++	return ret;
++}
++
++static int ntsync_wait_all(struct ntsync_device *dev, void __user *argp)
++{
++	struct ntsync_wait_args args;
++	struct ntsync_q *q;
++	int signaled;
++	__u32 i;
++	int ret;
++
++	if (copy_from_user(&args, argp, sizeof(args)))
++		return -EFAULT;
++
++	ret = setup_wait(dev, &args, true, &q);
++	if (ret < 0)
++		return ret;
++
++	/* queue ourselves */
++
++	mutex_lock(&dev->wait_all_lock);
++
++	for (i = 0; i < args.count; i++) {
++		struct ntsync_q_entry *entry = &q->entries[i];
++		struct ntsync_obj *obj = entry->obj;
++
++		atomic_inc(&obj->all_hint);
++
++		/*
++		 * obj->all_waiters is protected by dev->wait_all_lock rather
++		 * than obj->lock, so there is no need to acquire obj->lock
++		 * here.
++		 */
++		list_add_tail(&entry->node, &obj->all_waiters);
++	}
++	if (args.alert) {
++		struct ntsync_q_entry *entry = &q->entries[args.count];
++		struct ntsync_obj *obj = entry->obj;
++
++		dev_lock_obj(dev, obj);
++		list_add_tail(&entry->node, &obj->any_waiters);
++		dev_unlock_obj(dev, obj);
++	}
++
++	/* check if we are already signaled */
++
++	try_wake_all(dev, q, NULL);
++
++	mutex_unlock(&dev->wait_all_lock);
++
++	/*
++	 * Check if the alert event is signaled, making sure to do so only
++	 * after checking if the other objects are signaled.
++	 */
++
++	if (args.alert) {
++		struct ntsync_obj *obj = q->entries[args.count].obj;
++
++		if (atomic_read(&q->signaled) == -1) {
++			bool all = ntsync_lock_obj(dev, obj);
++			try_wake_any_obj(obj);
++			ntsync_unlock_obj(dev, obj, all);
++		}
++	}
++
++	/* sleep */
++
++	ret = ntsync_schedule(q, &args);
++
++	/* and finally, unqueue */
++
++	mutex_lock(&dev->wait_all_lock);
++
++	for (i = 0; i < args.count; i++) {
++		struct ntsync_q_entry *entry = &q->entries[i];
++		struct ntsync_obj *obj = entry->obj;
++
++		/*
++		 * obj->all_waiters is protected by dev->wait_all_lock rather
++		 * than obj->lock, so there is no need to acquire it here.
++		 */
++		list_del(&entry->node);
++
++		atomic_dec(&obj->all_hint);
++
++		put_obj(obj);
++	}
++
++	mutex_unlock(&dev->wait_all_lock);
++
++	if (args.alert) {
++		struct ntsync_q_entry *entry = &q->entries[args.count];
++		struct ntsync_obj *obj = entry->obj;
++		bool all;
++
++		all = ntsync_lock_obj(dev, obj);
++		list_del(&entry->node);
++		ntsync_unlock_obj(dev, obj, all);
++
++		put_obj(obj);
++	}
++
++	signaled = atomic_read(&q->signaled);
++	if (signaled != -1) {
++		struct ntsync_wait_args __user *user_args = argp;
++
++		/* even if we caught a signal, we need to communicate success */
++		ret = q->ownerdead ? -EOWNERDEAD : 0;
++
++		if (put_user(signaled, &user_args->index))
++			ret = -EFAULT;
++	} else if (!ret) {
++		ret = -ETIMEDOUT;
++	}
++
++	kfree(q);
++	return ret;
++}
++
++static int ntsync_char_open(struct inode *inode, struct file *file)
++{
++	struct ntsync_device *dev;
++
++	dev = kzalloc(sizeof(*dev), GFP_KERNEL);
++	if (!dev)
++		return -ENOMEM;
++
++	mutex_init(&dev->wait_all_lock);
++
++	file->private_data = dev;
++	dev->file = file;
++	return nonseekable_open(inode, file);
++}
++
++static int ntsync_char_release(struct inode *inode, struct file *file)
++{
++	struct ntsync_device *dev = file->private_data;
++
++	kfree(dev);
++
++	return 0;
++}
++
++static long ntsync_char_ioctl(struct file *file, unsigned int cmd,
++			      unsigned long parm)
++{
++	struct ntsync_device *dev = file->private_data;
++	void __user *argp = (void __user *)parm;
++
++	switch (cmd) {
++	case NTSYNC_IOC_CREATE_EVENT:
++		return ntsync_create_event(dev, argp);
++	case NTSYNC_IOC_CREATE_MUTEX:
++		return ntsync_create_mutex(dev, argp);
++	case NTSYNC_IOC_CREATE_SEM:
++		return ntsync_create_sem(dev, argp);
++	case NTSYNC_IOC_WAIT_ALL:
++		return ntsync_wait_all(dev, argp);
++	case NTSYNC_IOC_WAIT_ANY:
++		return ntsync_wait_any(dev, argp);
++	default:
++		return -ENOIOCTLCMD;
++	}
++}
++
++static const struct file_operations ntsync_fops = {
++	.owner		= THIS_MODULE,
++	.open		= ntsync_char_open,
++	.release	= ntsync_char_release,
++	.unlocked_ioctl	= ntsync_char_ioctl,
++	.compat_ioctl	= compat_ptr_ioctl,
++};
++
++static struct miscdevice ntsync_misc = {
++	.minor		= MISC_DYNAMIC_MINOR,
++	.name		= NTSYNC_NAME,
++	.fops		= &ntsync_fops,
++	.mode		= 0666,
++};
++
++module_misc_device(ntsync_misc);
++
++MODULE_AUTHOR("Elizabeth Figura <zfigura@codeweavers.com>");
++MODULE_DESCRIPTION("Kernel driver for NT synchronization primitives");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/xiaomi/Kconfig b/drivers/xiaomi/Kconfig
+new file mode 100644
+index 0000000000..031398d1c4
+--- /dev/null
++++ b/drivers/xiaomi/Kconfig
+@@ -0,0 +1,6 @@
++menu "Xiaomi Kernel Extensions"
++
++source "drivers/xiaomi/kshrink_slabd/Kconfig"
++source "drivers/xiaomi/millet/Kconfig"
++
++endmenu
+diff --git a/drivers/xiaomi/Makefile b/drivers/xiaomi/Makefile
+new file mode 100644
+index 0000000000..cc9a620740
+--- /dev/null
++++ b/drivers/xiaomi/Makefile
+@@ -0,0 +1,2 @@
++obj-$(CONFIG_MI_KSHRINK_SLABD) += kshrink_slabd/
++obj-$(CONFIG_MILLET)           += millet/
+diff --git a/drivers/xiaomi/kshrink_slabd/Kconfig b/drivers/xiaomi/kshrink_slabd/Kconfig
+new file mode 100644
+index 0000000000..e9ff1fc54c
+--- /dev/null
++++ b/drivers/xiaomi/kshrink_slabd/Kconfig
+@@ -0,0 +1,7 @@
++config MI_KSHRINK_SLABD
++	bool "Xiaomi async kshrink_slabd slab reclaim"
++	default y
++	help
++	  Offload direct-reclaim shrink_slab work to a dedicated background
++	  kernel thread (kshrink_slabd) to reduce UI/foreground jank under
++	  memory pressure. Backported from Xiaomi shuntian-x-oss.
+diff --git a/drivers/xiaomi/kshrink_slabd/Makefile b/drivers/xiaomi/kshrink_slabd/Makefile
+new file mode 100644
+index 0000000000..306af5f86a
+--- /dev/null
++++ b/drivers/xiaomi/kshrink_slabd/Makefile
+@@ -0,0 +1 @@
++obj-$(CONFIG_MI_KSHRINK_SLABD) += kshrink_slabd.o
+diff --git a/drivers/xiaomi/kshrink_slabd/kshrink_slabd.c b/drivers/xiaomi/kshrink_slabd/kshrink_slabd.c
+new file mode 100644
+index 0000000000..6ad966b968
+--- /dev/null
++++ b/drivers/xiaomi/kshrink_slabd/kshrink_slabd.c
+@@ -0,0 +1,192 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Copyright (C) 2024 Xiaomi Ltd.
++ * Backported from Xiaomi shuntian-x-oss (Linux 6.11) to Linux 4.19.
++ */
++#define pr_fmt(fmt) "shrink_async: " fmt
++
++#include <linux/swap.h>
++#include <linux/proc_fs.h>
++#include <linux/gfp.h>
++#include <linux/types.h>
++#include <linux/cpufreq.h>
++#include <linux/freezer.h>
++#include <linux/wait.h>
++#include <linux/errno.h>
++#include <linux/time.h>
++#include <linux/stat.h>
++#include <linux/init.h>
++#include <linux/sched.h>
++#include <linux/sched/loadavg.h>
++#include <linux/sched/stat.h>
++#include <linux/sched/topology.h>
++#include <linux/kthread.h>
++#include <linux/memcontrol.h>
++#include <linux/module.h>
++#include <linux/mi_kshrink_slabd.h>
++
++#define SHRINK_SLABD_NAME "kshrink_slabd"
++
++extern unsigned long shrink_slab(gfp_t gfp_mask, int nid,
++				 struct mem_cgroup *memcg,
++				 int priority);
++
++static int kshrink_slabd_pid;
++static struct task_struct *shrink_slabd_tsk;
++static bool async_shrink_slabd_setup;
++static DECLARE_WAIT_QUEUE_HEAD(shrink_slabd_wait);
++
++struct async_slabd_parameter {
++	struct mem_cgroup *shrink_slabd_memcg;
++	gfp_t shrink_slabd_gfp_mask;
++	atomic_t shrink_slabd_runnable;
++	int shrink_slabd_nid;
++	int priority;
++};
++
++static struct async_slabd_parameter asp;
++
++static bool is_shrink_slabd_task(struct task_struct *tsk)
++{
++	return tsk->pid == kshrink_slabd_pid;
++}
++
++static bool wakeup_shrink_slabd(gfp_t gfp_mask, int nid,
++				struct mem_cgroup *memcg,
++				int priority)
++{
++	if (atomic_cmpxchg(&asp.shrink_slabd_runnable, 0, 2) != 0)
++		return false;
++
++	asp.shrink_slabd_gfp_mask = gfp_mask;
++	asp.shrink_slabd_nid = nid;
++	asp.shrink_slabd_memcg = memcg;
++	asp.priority = priority;
++	smp_wmb();
++	atomic_set(&asp.shrink_slabd_runnable, 1);
++
++	wake_up_interruptible(&shrink_slabd_wait);
++	return true;
++}
++
++static void set_async_slabd_cpus(void)
++{
++	struct cpumask affinity_mask;
++	struct cpumask perf_mask;
++	pg_data_t *pgdat = NODE_DATA(0);
++	unsigned int cpu = 0;
++	unsigned long cpu_scale_max_tmp = 0;
++	unsigned long cpu_scale_tmp = 0;
++	static bool set_slabd_cpus_success;
++
++	if (likely(set_slabd_cpus_success))
++		return;
++
++	cpumask_clear(&perf_mask);
++	for_each_possible_cpu(cpu) {
++		cpu_scale_tmp = arch_scale_cpu_capacity(NULL, cpu);
++		if (cpu_scale_tmp > cpu_scale_max_tmp) {
++			cpu_scale_max_tmp = cpu_scale_tmp;
++			cpumask_clear(&perf_mask);
++			cpumask_set_cpu(cpu, &perf_mask);
++		} else if (cpu_scale_tmp == cpu_scale_max_tmp) {
++			cpumask_set_cpu(cpu, &perf_mask);
++		}
++	}
++
++	cpumask_copy(&affinity_mask, cpumask_of_node(pgdat->node_id));
++	cpumask_andnot(&affinity_mask, &affinity_mask, &perf_mask);
++
++	if (!cpumask_empty(&affinity_mask)) {
++		set_cpus_allowed_ptr(shrink_slabd_tsk, &affinity_mask);
++		set_slabd_cpus_success = true;
++	}
++}
++
++static int kshrink_slabd_func(void *p)
++{
++	struct mem_cgroup *memcg;
++	gfp_t gfp_mask;
++	int nid, priority;
++
++	current->flags |= PF_MEMALLOC | PF_KSWAPD;
++	set_freezable();
++
++	asp.shrink_slabd_gfp_mask = 0;
++	asp.shrink_slabd_nid = 0;
++	asp.shrink_slabd_memcg = NULL;
++	atomic_set(&asp.shrink_slabd_runnable, 0);
++	asp.priority = 0;
++
++	while (!kthread_should_stop()) {
++		wait_event_freezable(shrink_slabd_wait,
++				     atomic_read(&asp.shrink_slabd_runnable) == 1);
++
++		smp_rmb();
++		set_async_slabd_cpus();
++
++		nid = asp.shrink_slabd_nid;
++		gfp_mask = asp.shrink_slabd_gfp_mask;
++		priority = asp.priority;
++		memcg = asp.shrink_slabd_memcg;
++		if (memcg) {
++			if (css_tryget(&memcg->css)) {
++				shrink_slab(gfp_mask, nid, memcg, priority);
++				css_put(&memcg->css);
++			}
++		} else {
++			shrink_slab(gfp_mask, nid, NULL, priority);
++		}
++		atomic_set(&asp.shrink_slabd_runnable, 0);
++	}
++	current->flags &= ~(PF_MEMALLOC | PF_KSWAPD);
++
++	return 0;
++}
++
++bool mi_should_shrink_slab_async(gfp_t gfp_mask, int nid,
++				 struct mem_cgroup *memcg, int priority)
++{
++	static unsigned long prev_jiffies;
++	unsigned long curr_jiffies;
++	unsigned long diff_jiffies;
++
++	if (unlikely(!async_shrink_slabd_setup))
++		return false;
++
++	if (!current_is_kswapd() &&
++	    !is_shrink_slabd_task(current) &&
++	    current->group_leader &&
++	    current->group_leader->signal &&
++	    current->group_leader->signal->oom_score_adj == 0) {
++		return true;
++	}
++
++	curr_jiffies = jiffies;
++	diff_jiffies = curr_jiffies - prev_jiffies;
++	prev_jiffies = curr_jiffies;
++
++	if (is_shrink_slabd_task(current) || diff_jiffies < HZ)
++		return false;
++
++	wakeup_shrink_slabd(gfp_mask, nid, memcg, priority);
++	return true;
++}
++
++static int __init shrink_async_init(void)
++{
++	shrink_slabd_tsk = kthread_run(kshrink_slabd_func, NULL, SHRINK_SLABD_NAME);
++	if (IS_ERR_OR_NULL(shrink_slabd_tsk)) {
++		pr_err("Failed to start shrink_slabd on node 0\n");
++		shrink_slabd_tsk = NULL;
++		return -ENOMEM;
++	}
++
++	kshrink_slabd_pid = shrink_slabd_tsk->pid;
++	async_shrink_slabd_setup = true;
++	pr_info("kshrink_slabd initialized (pid=%d)\n", kshrink_slabd_pid);
++	return 0;
++}
++subsys_initcall(shrink_async_init);
++
++MODULE_LICENSE("GPL v2");
+diff --git a/drivers/xiaomi/millet/Kconfig b/drivers/xiaomi/millet/Kconfig
+new file mode 100644
+index 0000000000..2462ef1802
+--- /dev/null
++++ b/drivers/xiaomi/millet/Kconfig
+@@ -0,0 +1,40 @@
++config MILLET
++	bool "Xiaomi MILLET process freezer framework"
++	default y
++	help
++	  Official Xiaomi MILLET process freezing notification framework
++	  (/proc/millet + NETLINK_MILLET). Backported from shuntian-x-oss
++	  (Android 17 / HyperOS).
++
++if MILLET
++
++config MILLET_CORE
++	bool "MILLET core"
++	default y
++
++config MILLET_SIG
++	bool "MILLET signal monitor"
++	depends on MILLET_CORE
++	default y
++
++config MILLET_BINDER
++	bool "MILLET binder monitor"
++	depends on MILLET_CORE
++	default y
++
++config MILLET_BINDER_GKI
++	bool "MILLET binder hooks"
++	depends on MILLET_BINDER
++	default y
++
++config MILLET_PKG
++	bool "MILLET network packet monitor"
++	depends on MILLET_CORE
++	default y
++
++config MILLET_HS
++	bool "MILLET handshake module"
++	depends on MILLET_CORE
++	default y
++
++endif
+diff --git a/drivers/xiaomi/millet/Makefile b/drivers/xiaomi/millet/Makefile
+new file mode 100644
+index 0000000000..5a01c615fd
+--- /dev/null
++++ b/drivers/xiaomi/millet/Makefile
+@@ -0,0 +1,5 @@
++obj-$(CONFIG_MILLET_CORE)   += millet_core.o
++obj-$(CONFIG_MILLET_BINDER) += millet_binder.o
++obj-$(CONFIG_MILLET_SIG)    += millet_sig.o
++obj-$(CONFIG_MILLET_PKG)    += millet_pkg.o
++obj-$(CONFIG_MILLET_HS)     += millet_hs.o
+diff --git a/drivers/xiaomi/millet/binder_oem.h b/drivers/xiaomi/millet/binder_oem.h
+new file mode 100644
+index 0000000000..3bf99da76c
+--- /dev/null
++++ b/drivers/xiaomi/millet/binder_oem.h
+@@ -0,0 +1,29 @@
++// MIUI ADD: Power_ProcessFreeze
++#ifndef BINDER_OEM_H
++#define BINDER_OEM_H
++#include <linux/sched.h>
++#include "millet.h"
++
++struct binder_proc;
++
++#define TOKEN_BUFF_SIZE (140)
++#define TOKEN_OFFSET (16)
++typedef void (*type_binder_send_hook)(struct task_struct *dst, struct task_struct *src,
++		int caller_tid, bool oneway, int code);
++typedef void (*type_binder_query_hook)(int uid, struct task_struct *tsk, int tid, int pid,
++		enum BINDER_STAT reason);
++typedef void (*type_binder_trans_hook)(struct task_struct *dst, struct task_struct *src,
++		int caller_tid, bool oneway, int code, struct binder_proc *proc);
++
++struct oem_binder_hook {
++	unsigned long oem_wahead_thresh;
++	unsigned long oem_wahead_space;
++
++	type_binder_send_hook oem_buf_overflow_hook;
++	type_binder_send_hook oem_reply_hook;
++	type_binder_trans_hook oem_trans_hook;
++	type_binder_send_hook oem_wait4_hook;
++	type_binder_query_hook oem_query_st_hook;
++};
++#endif
++// END Power_ProcessFreeze
+diff --git a/drivers/xiaomi/millet/millet.h b/drivers/xiaomi/millet/millet.h
+new file mode 100644
+index 0000000000..5e63c79adf
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet.h
+@@ -0,0 +1,214 @@
++// MIUI ADD: Power_ProcessFreeze
++#ifndef MILLET_H
++#define MILLET_H
++
++#include <linux/freezer.h>
++#include <net/sock.h>
++#include <linux/proc_fs.h>
++#include <linux/sched.h>
++#include "uapi/millet.h"
++#include <linux/cgroup.h>
++#include <linux/hashtable.h>
++#include <linux/seq_file.h>
++
++#define RET_OK 0
++#define RET_ERR -1
++#define WARN_AHEAD_MSGS		3
++#define RESERVE_ORDER		17
++#define WARN_AHEAD_SPACE	(1 << RESERVE_ORDER)
++#define CHECK_BUFFER_DETAIL_SAPCE   (1 << 16)
++#define LARGE_BUFFER_THRESHOLD      (1 << 15)
++#define BUFFER_CHECK_INTERVAL_MS    5000
++#define MAGIC_FREEZE_BINDER 111
++
++#define MAX_REC_BLACK_UID 10
++
++struct millet_uid_entry {
++	uid_t uid;
++	struct hlist_node node;
++};
++
++#define DEFINE_MILLET_UID_HASH_OPS(name, hashtable, lock)               \
++int name##_add(uid_t uid)                                               \
++{                                                                       \
++	struct millet_uid_entry *entry, *new_entry;                     \
++	unsigned long flags;                                            \
++	int ret = 0;                                                    \
++                                                                        \
++	if (!uid)                                                       \
++		return -EINVAL;                                         \
++                                                                        \
++	spin_lock_irqsave(&(lock), flags);                              \
++	hash_for_each_possible(hashtable, entry, node, uid) {           \
++		if (entry->uid == uid) {                                \
++			spin_unlock_irqrestore(&(lock), flags);         \
++			return 0;                                       \
++		}                                                       \
++	}                                                               \
++	spin_unlock_irqrestore(&(lock), flags);                         \
++	new_entry = kmalloc(sizeof(*new_entry), GFP_KERNEL);            \
++	if (!new_entry)                                                 \
++		return -ENOMEM;                                         \
++                                                                        \
++	new_entry->uid = uid;                                           \
++	spin_lock_irqsave(&(lock), flags);                              \
++	hash_add(hashtable, &new_entry->node, uid);                     \
++	spin_unlock_irqrestore(&(lock), flags);                         \
++	return ret;                                                     \
++}                                                                       \
++                                                                        \
++int name##_del(uid_t uid)                                               \
++{                                                                       \
++	struct millet_uid_entry *entry;                                 \
++	unsigned long flags;                                            \
++	int ret = -ENOENT;                                              \
++                                                                        \
++	spin_lock_irqsave(&(lock), flags);                              \
++	hash_for_each_possible(hashtable, entry, node, uid) {           \
++		if (entry->uid == uid) {                                \
++			hash_del(&entry->node);                         \
++			ret = 0;                                        \
++			break;                                          \
++		}                                                       \
++	}                                                               \
++	spin_unlock_irqrestore(&(lock), flags);                         \
++	if (ret == 0) {                                                 \
++		kfree(entry);                                           \
++	}                                                               \
++	return ret;                                                     \
++}                                                                       \
++                                                                        \
++int name##_find(uid_t uid)                                              \
++{                                                                       \
++	struct millet_uid_entry *entry;                                 \
++	unsigned long flags;                                            \
++                                                                        \
++	if (!uid)                                                       \
++		return 0;                                               \
++                                                                        \
++	spin_lock_irqsave(&(lock), flags);                              \
++	hash_for_each_possible(hashtable, entry, node, uid) {           \
++		if (entry->uid == uid) {                                \
++			spin_unlock_irqrestore(&(lock), flags);         \
++			return 1;                                       \
++		}                                                       \
++	}                                                               \
++	spin_unlock_irqrestore(&(lock), flags);                         \
++	return 0;                                                       \
++}                                                                       \
++                                                                        \
++int name##_find_and_clear(uid_t uid)                                    \
++{                                                                       \
++	struct millet_uid_entry *entry;                                 \
++	unsigned long flags;                                            \
++	int ret = 0;                                                    \
++                                                                        \
++	if (!uid)                                                       \
++		return 0;                                               \
++                                                                        \
++	spin_lock_irqsave(&(lock), flags);                              \
++	hash_for_each_possible(hashtable, entry, node, uid) {           \
++		if (entry->uid == uid) {                                \
++			hash_del(&entry->node);                         \
++			ret = 1;                                        \
++			break;                                          \
++		}                                                       \
++	}                                                               \
++	spin_unlock_irqrestore(&(lock), flags);                         \
++	if (ret) {                                                      \
++		kfree(entry);                                           \
++	}                                                               \
++	return ret;                                                     \
++}                                                                       \
++                                                                        \
++void name##_clear(void)                                                 \
++{                                                                       \
++	struct millet_uid_entry *entry;                                 \
++	struct hlist_node *tmp;                                         \
++	HLIST_HEAD(gc_list);                                            \
++	unsigned long flags;                                            \
++	int bkt;                                                        \
++                                                                        \
++	spin_lock_irqsave(&(lock), flags);                              \
++	hash_for_each_safe(hashtable, bkt, tmp, entry, node) {          \
++		hash_del(&entry->node);                                 \
++		hlist_add_head(&entry->node, &gc_list);                 \
++	}                                                               \
++	spin_unlock_irqrestore(&(lock), flags);                         \
++                                                                        \
++	hlist_for_each_entry_safe(entry, tmp, &gc_list, node) {         \
++		hlist_del(&entry->node);                                \
++		kfree(entry);                                           \
++	}                                                               \
++}                                                                       \
++                                                                        \
++void name##_show(struct seq_file *m, char *sep)                         \
++{                                                                       \
++	struct millet_uid_entry *entry;                                 \
++	unsigned long flags;                                            \
++	int bkt;                                                        \
++	uid_t uids[128];                                                \
++	int count = 0;                                                  \
++	int i;                                                          \
++                                                                        \
++	spin_lock_irqsave(&(lock), flags);                              \
++	hash_for_each(hashtable, bkt, entry, node) {                    \
++		if (count < ARRAY_SIZE(uids))                           \
++			uids[count++] = entry->uid;                     \
++	}                                                               \
++	spin_unlock_irqrestore(&(lock), flags);                         \
++                                                                        \
++	for (i = 0; i < count; i++)                                     \
++		seq_printf(m, "%d%s", (int)uids[i], sep);               \
++}
++
++int core_uid_hash_add(uid_t uid);
++int core_uid_hash_del(uid_t uid);
++int core_uid_hash_find(uid_t uid);
++int core_uid_hash_find_and_clear(uid_t uid);
++void core_uid_hash_clear(void);
++void core_uid_hash_show(struct seq_file *m, char *sep);
++
++int uid_rec_hash_add(uid_t uid);
++int uid_rec_hash_del(uid_t uid);
++int uid_rec_hash_find(uid_t uid);
++int uid_rec_hash_find_and_clear(uid_t uid);
++void uid_rec_hash_clear(void);
++void uid_rec_hash_show(struct seq_file *m, char *sep);
++
++struct millet_sock;
++typedef void (*recv_hook)(void *data, unsigned int len);
++typedef int (*send_hook)(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk);
++typedef void (*init_hook)(struct millet_sock *sk);
++
++struct millet_sock {
++	struct sock *sock;
++
++	struct mod_info {
++		int id;
++		enum MILLET_TYPE monitor;
++		atomic_t port;
++		atomic_t loop_init;
++		recv_hook recv_from;
++		send_hook send_to;
++		init_hook init;
++		spinlock_t lock;
++		struct {
++			u64 send_suc;
++			u64 send_fail;
++			u64 runtime;
++		} stat;
++		char name[NAME_MAXLEN];
++		void *priv;
++		atomic_t has_init;
++	} mod[MILLET_TYPES_NUM];
++};
++
++/* cgroup_task_freeze() is already provided by <linux/cgroup.h> in 4.19.325 */
++static inline int frozen_task_group(struct task_struct *task)
++{
++	return (freezing(task) || cgroup_task_freeze(task) || cgroup_task_frozen(task));
++}
++#endif
++// END Power_ProcessFreeze
+diff --git a/drivers/xiaomi/millet/millet_binder.c b/drivers/xiaomi/millet/millet_binder.c
+new file mode 100644
+index 0000000000..40fa3d47c7
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_binder.c
+@@ -0,0 +1,296 @@
++// MIUI ADD: Power_ProcessFreeze
++/*
++ * Copyright (c) Xiaomi Technologies Co., Ltd. 2020. All rights reserved.
++ *
++ * File name: oem_binder.c
++ * Description: millet-binder-driver
++ * Author: guchao1@xiaomi.com
++ * Version: 1.0
++ * Date:  2020/9/9
++ */
++#define pr_fmt(fmt) "millet_millet-binder: " fmt
++
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/freezer.h>
++#include <linux/ktime.h>
++#include <linux/hrtimer.h>
++#include <linux/proc_fs.h>
++#include <linux/sched.h>
++#include "millet.h"
++#include "binder_oem.h"
++
++extern int millet_sendmsg(enum MILLET_TYPE type, struct task_struct *t,
++		struct millet_data *data);
++extern int millet_sendto_user(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk);
++extern int register_millet_hook(int type, recv_hook recv_from, send_hook send_to,
++		init_hook init);
++extern int init_millet_subsystem(int type);
++extern int frozen_uid_min;
++extern void query_binder_app_stat(int uid);
++extern void oem_register_binder_hook(struct oem_binder_hook *set);
++extern int reset_isfrozen(int uid, int pid, int found, struct binder_proc *proc);
++extern int find_and_clear_piduid(uid_t uid, struct task_struct *tsk, uid_t dstuid);
++extern bool millet_binder_switch;
++extern int freezebinder_enable;
++extern unsigned int millet_debug;
++
++static void
++__binder_sendto(struct millet_data *data, struct task_struct *dst,
++		struct task_struct *src, int caller_tid, bool oneway, int code);
++
++static void
++mi_binder_reply_hook(struct task_struct *dst, struct task_struct *src,
++		int caller_tid, bool oneway, int code)
++{
++	struct millet_data data;
++
++	if (unlikely(!dst))
++		return;
++
++	get_task_struct(dst);
++	if (task_uid(dst).val > frozen_uid_min) {
++		put_task_struct(dst);
++		return;
++	}
++
++	memset(&data, 0, sizeof(struct millet_data));
++	data.pri[0] =  BINDER_REPLY;
++
++	get_task_struct(src);
++	__binder_sendto(&data, dst, src, caller_tid, oneway, code);
++	put_task_struct(src);
++	put_task_struct(dst);
++}
++
++static bool
++is_valid_task_struct(struct task_struct *task) {
++	return task != NULL && task_stack_page(task) != NULL && refcount_read(&task->usage) > 0;
++}
++
++static void
++mi_binder_trans_hook(struct task_struct *dst, struct task_struct *src,
++		int caller_tid, bool oneway, int code, struct binder_proc *target_proc)
++{
++	struct millet_data data;
++	int found = 0;
++	int is_frozen = false;
++	if (unlikely(!dst) || !is_valid_task_struct(dst))
++		return;
++
++	get_task_struct(dst);
++	if ((task_uid(dst).val <= frozen_uid_min)
++			|| (dst->pid == src->pid)) {
++		put_task_struct(dst);
++		return;
++	}
++	get_task_struct(src);
++	if (!frozen_task_group(dst) && frozen(dst))
++		pr_err("binder_trans_hook dst=%d srcpid=%d\n", task_uid(dst).val,
++                       src->pid);
++	if (freezebinder_enable == 1 && !oneway && frozen_task_group(dst)) {
++		found = find_and_clear_piduid(task_uid(src).val, src, task_uid(dst).val);
++		is_frozen = reset_isfrozen(task_uid(src).val, dst->pid, found, target_proc);
++		if (found) {
++			if (millet_debug && is_frozen == 1)
++				pr_err("binder_trans_hook dst=%d srcpid=%d no is_frozen\n", task_uid(dst).val,
++                       src->pid);
++		}
++	}
++	memset(&data, 0, sizeof(struct millet_data));
++	data.pri[0] =  BINDER_TRANS;
++	if ((found && is_frozen == 1) || is_frozen == 2)
++		data.pri[0] = BINDER_TRANS_NO_FREEZEBINDER;
++
++	__binder_sendto(&data, dst, src, caller_tid, oneway, code);
++	put_task_struct(src);
++	put_task_struct(dst);
++}
++
++static void
++mi_binder_wait4_hook(struct task_struct *dst, struct task_struct *src,
++			int caller_tid, bool oneway, int code)
++{
++	struct millet_data data;
++
++	if (unlikely(!dst))
++		return;
++
++	get_task_struct(dst);
++	if ((task_uid(dst).val > frozen_uid_min)
++			|| (dst->pid == src->pid)) {
++		put_task_struct(dst);
++		return;
++	}
++
++	memset(&data, 0, sizeof(struct millet_data));
++	data.pri[0] =  BINDER_THREAD_HAS_WORK;
++
++	get_task_struct(src);
++	__binder_sendto(&data, dst, src, caller_tid, oneway, code);
++	put_task_struct(src);
++	put_task_struct(dst);
++}
++
++static void
++mi_binder_overflow_hook(struct task_struct *dst, struct task_struct *src,
++		int caller_tid, bool oneway, int code)
++{
++	struct millet_data data;
++
++	if (unlikely(!dst))
++		return;
++
++	get_task_struct(dst);
++	memset(&data, 0, sizeof(struct millet_data));
++	data.pri[0] =  BINDER_BUFF_WARN;
++	get_task_struct(src);
++	__binder_sendto(&data, dst, src, caller_tid, oneway, code);
++	put_task_struct(src);
++	put_task_struct(dst);
++}
++
++
++static void
++__binder_sendto(struct millet_data *data, struct task_struct *dst,
++		struct task_struct *src, int caller_tid, bool oneway, int code)
++{
++	data->mod.k_priv.binder.trans.src_task = src;
++	data->mod.k_priv.binder.trans.caller_tid = caller_tid;
++	data->mod.k_priv.binder.trans.dst_task = dst;
++	data->mod.k_priv.binder.trans.tf_oneway = oneway;
++	data->mod.k_priv.binder.trans.code = code;
++	millet_sendmsg(BINDER_TYPE, dst, data);
++}
++
++static void
++mi_query_binder_st_hook(int uid, struct task_struct *tsk, int tid, int pid,
++		enum BINDER_STAT reason)
++{
++	struct millet_data data;
++	memset(&data, 0, sizeof(struct millet_data));
++
++	data.uid = uid;
++	data.mod.k_priv.binder.stat.task = tsk;
++	data.mod.k_priv.binder.stat.tid = tid;
++	data.mod.k_priv.binder.stat.pid = pid;
++	data.mod.k_priv.binder.stat.reason = reason;
++	millet_sendmsg(BINDER_ST_TYPE, tsk, &data);
++}
++
++static int binder_sendmsg(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk)
++{
++	int ret = 0;
++	int found;
++	struct task_struct *src_task;
++	struct task_struct *dst_task;
++	if (!sk || !data || !tsk) {
++		pr_err("%s input invalid\n", __FUNCTION__);
++		return RET_ERR;
++	}
++
++	data->msg_type = MSG_TO_USER;
++	data->owner = BINDER_TYPE;
++	src_task = (struct task_struct *)data->mod.k_priv.binder.trans.src_task;
++	data->mod.k_priv.binder.trans.caller_pid = task_pid_nr(src_task);
++	data->mod.k_priv.binder.trans.caller_uid = task_uid(src_task).val;
++	dst_task = (struct task_struct *)data->mod.k_priv.binder.trans.dst_task;
++	data->mod.k_priv.binder.trans.dst_pid = task_pid_nr(dst_task);
++	data->uid = task_uid(dst_task).val;
++	if (frozen_task_group(tsk)) {
++		if (freezebinder_enable == 0 || data->pri[0] == BINDER_BUFF_WARN || data->pri[0] == BINDER_TRANS_NO_FREEZEBINDER) {
++			ret = millet_sendto_user(tsk, data, sk);
++		} else {
++			found = find_and_clear_piduid(data->mod.k_priv.binder.trans.caller_uid, src_task, data->uid);
++			if (found == 0)
++				data->pri[0] = MAGIC_FREEZE_BINDER + data->pri[0];
++			if (millet_debug)
++				pr_err("bindersend found=%d srcuid=%d srcpid=%d uid=%d oneway=%d\n",
++                                       found, task_uid(src_task).val, task_pid_nr(src_task),
++                                       data->uid, data->mod.k_priv.binder.trans.tf_oneway);
++			if (found || !data->mod.k_priv.binder.trans.tf_oneway)
++				ret = millet_sendto_user(tsk, data, sk);
++		}
++	}
++	return ret;
++}
++
++static void binder_init_millet(struct millet_sock *sk)
++{
++	if (sk) {
++		sk->mod[BINDER_TYPE].monitor = BINDER_TYPE;
++		atomic_set(&sk->mod[BINDER_TYPE].has_init, 1);
++	}
++}
++static int binder_st_sendmsg(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk)
++
++{
++	int ret = RET_OK;
++	struct task_struct *task_node;
++
++	if (!sk || !data || !tsk) {
++		pr_err("%s input invalid\n", __FUNCTION__);
++		return RET_ERR;
++	}
++
++	task_node = (struct task_struct *)(data->mod.k_priv.binder.stat.task);
++	data->msg_type = MSG_TO_USER;
++	data->owner = BINDER_ST_TYPE;
++	//data->uid = task_uid(task_node).val;
++	ret = millet_sendto_user(tsk, data, sk);
++
++	return ret;
++}
++
++static void binder_st_init_millet(struct millet_sock *sk)
++{
++	if (sk) {
++		sk->mod[BINDER_ST_TYPE].monitor = BINDER_TYPE;
++		atomic_set(&sk->mod[BINDER_ST_TYPE].has_init, 1);
++	}
++}
++
++static void binder_recv_hook(void *data, unsigned int len)
++{
++	struct millet_userconf *payload = (struct millet_userconf *)data;
++	int uid = payload->mod.u_priv.binder_st.uid;
++
++	query_binder_app_stat(uid);
++}
++
++static void get_oem_binder_hook(struct oem_binder_hook *set)
++{
++	set->oem_wahead_thresh = WARN_AHEAD_MSGS;
++	set->oem_wahead_space = WARN_AHEAD_SPACE;
++	set->oem_reply_hook = mi_binder_reply_hook;
++	set->oem_trans_hook = mi_binder_trans_hook;
++	set->oem_wait4_hook = mi_binder_wait4_hook;
++	set->oem_query_st_hook = mi_query_binder_st_hook;
++	set->oem_buf_overflow_hook = mi_binder_overflow_hook;
++}
++
++static int __init init_millet_binder_drv(void)
++{
++	struct oem_binder_hook oem_set;
++
++	pr_err("enter init_millet_binder_drv func!\n");
++
++
++	get_oem_binder_hook(&oem_set);
++	oem_register_binder_hook(&oem_set);
++	register_millet_hook(BINDER_TYPE, NULL,
++			binder_sendmsg, binder_init_millet);
++	init_millet_subsystem(BINDER_TYPE);
++	register_millet_hook(BINDER_ST_TYPE, binder_recv_hook,
++			binder_st_sendmsg, binder_st_init_millet);
++	init_millet_subsystem(BINDER_ST_TYPE);
++	return 0;
++}
++
++module_init(init_millet_binder_drv);
++
++MODULE_LICENSE("GPL");
++// END Power_ProcessFreeze
+diff --git a/drivers/xiaomi/millet/millet_core.c b/drivers/xiaomi/millet/millet_core.c
+new file mode 100644
+index 0000000000..5d539711a5
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_core.c
+@@ -0,0 +1,582 @@
++// MIUI ADD: Power_ProcessFreeze
++/*
++ * Copyright (c) Xiaomi Technologies Co., Ltd. 2019. All rights reserved.
++ *
++ * File name: millet.c
++ * Description: smart frozen control
++ * Author: guchao1@xiaomi.com
++ * Version: 1.0
++ * Date:  2019/11/27
++ */
++
++#define pr_fmt(fmt) "millet_millet-core: " fmt
++
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/netlink.h>
++#include <linux/skbuff.h>
++#include <linux/freezer.h>
++#include <net/sock.h>
++#include <linux/ktime.h>
++#include <linux/hrtimer.h>
++#include <linux/proc_fs.h>
++#include <linux/string.h>
++#include <linux/slab.h>
++#include "millet.h"
++
++#define CORE_UID_HASH_BITS 6
++#define UID_REC_HASH_BITS 6
++
++static DEFINE_HASHTABLE(core_uid_hashtable, CORE_UID_HASH_BITS);
++static DEFINE_SPINLOCK(core_uid_hash_lock);
++
++static DEFINE_HASHTABLE(uid_rec_hashtable, UID_REC_HASH_BITS);
++static DEFINE_SPINLOCK(uid_rec_hash_lock);
++
++DEFINE_MILLET_UID_HASH_OPS(core_uid_hash, core_uid_hashtable, core_uid_hash_lock)
++EXPORT_SYMBOL_GPL(core_uid_hash_add);
++EXPORT_SYMBOL_GPL(core_uid_hash_del);
++EXPORT_SYMBOL_GPL(core_uid_hash_find);
++EXPORT_SYMBOL_GPL(core_uid_hash_clear);
++EXPORT_SYMBOL_GPL(core_uid_hash_show);
++
++DEFINE_MILLET_UID_HASH_OPS(uid_rec_hash, uid_rec_hashtable, uid_rec_hash_lock)
++EXPORT_SYMBOL_GPL(uid_rec_hash_add);
++EXPORT_SYMBOL_GPL(uid_rec_hash_del);
++EXPORT_SYMBOL_GPL(uid_rec_hash_find);
++EXPORT_SYMBOL_GPL(uid_rec_hash_find_and_clear);
++EXPORT_SYMBOL_GPL(uid_rec_hash_clear);
++EXPORT_SYMBOL_GPL(uid_rec_hash_show);
++
++atomic_t core_black_pid_rec[MAX_REC_BLACK_UID];
++atomic_t core_black_uid_rec[MAX_REC_BLACK_UID];
++EXPORT_SYMBOL_GPL(core_black_pid_rec);
++EXPORT_SYMBOL_GPL(core_black_uid_rec);
++int frozen_uid_min = 10000;
++int freezebinder_enable;
++EXPORT_SYMBOL_GPL(frozen_uid_min);
++EXPORT_SYMBOL_GPL(freezebinder_enable);
++unsigned long binder_warn_ahead_space = WARN_AHEAD_SPACE;
++EXPORT_SYMBOL_GPL(binder_warn_ahead_space);
++static struct millet_sock millet_sk;
++struct proc_dir_entry *millet_rootdir;
++unsigned int millet_debug = 0;
++EXPORT_SYMBOL_GPL(millet_debug);
++bool millet_binder_switch = true;
++EXPORT_SYMBOL_GPL(millet_binder_switch);
++static int millet_freeze_switch;
++module_param(millet_debug, uint, 0644);
++module_param(frozen_uid_min, uint, 0644);
++module_param(binder_warn_ahead_space, ulong, 0644);
++module_param(millet_freeze_switch, int, 0660);
++module_param(millet_binder_switch, bool, 0644);
++enum MILLET_VERSION millet_v= VERSION_1_0;
++
++static void dump_send_msg(struct millet_data *msg)
++{
++	if (!millet_debug)
++		return;
++
++	pr_info("-----up-report msg-head dump-----\n");
++	if (!msg) {
++		pr_err("msg is NULL");
++		return;
++	}
++
++	pr_info("up msg: %d\n", msg->msg_type);
++	pr_info("up type: %d\n", msg->owner);
++	pr_info("up src_port: 0x%lu\n", msg->src_port);
++	pr_info("up dest_port: 0x%lu\n", msg->dst_port);
++	pr_info("up uid: %d\n", msg->uid);
++	if (msg->owner == SIG_TYPE)
++		pr_info("up sig: 0x%lu\n", msg->pri[0]);
++}
++
++static void dump_recv_msg(struct millet_userconf *msg)
++{
++	if (!millet_debug)
++		return;
++
++	pr_info("-----recv msg from user-----\n");
++	if (!msg) {
++		pr_err("msg is NULL");
++		return;
++	}
++
++	pr_info("msg: %d\n", msg->msg_type);
++	pr_info("type: %d\n", msg->owner);
++	pr_info("src_port: 0x%lu\n", msg->src_port);
++	pr_info("dest_port: 0x%lu\n", msg->dst_port);
++}
++
++bool judge_millet_freeze_switch(void)
++{
++	return 1 == millet_freeze_switch;
++}
++
++
++int millet_sendto_user(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk)
++{
++	int ret, msg_len = 0;
++	int monitor, monitor_port = 0;
++	struct sk_buff *skb = NULL;
++	struct nlmsghdr *nlh = NULL;
++	struct millet_data *payload = NULL;
++	struct timespec64 ts;
++
++	if (!data || !MSG_VALID(data->msg_type)) {
++		pr_err("%s:msg or  msg type is invalid! %d\n",
++		       __func__, data->msg_type);
++		return RET_ERR;
++	}
++
++	msg_len = sizeof(struct millet_data);
++	skb = nlmsg_new(msg_len, GFP_ATOMIC);
++	if (!skb) {
++		pr_err("%s alloc_skb failed! %d\n",
++		       __func__, data->owner);
++		return RET_ERR;
++	}
++
++	nlh = nlmsg_put(skb, 0, 0, 0, msg_len, 0);
++	if (!nlh) {
++		kfree_skb(skb);
++		return RET_ERR;
++	}
++
++	payload = nlmsg_data(nlh);
++	memset(payload, 0, msg_len);
++	memcpy(payload, data, msg_len);
++	payload->src_port = MILLET_KERNEL_ID;
++	payload->dst_port = MILLET_USER_ID;
++	monitor = sk->mod[payload->owner].monitor;
++	if (!TYPE_VALID(monitor))
++		monitor = payload->owner;
++
++	if (!atomic_read(&sk->mod[monitor].has_init))
++                return RET_ERR;
++
++	if (!atomic_read(&sk->mod[monitor].loop_init)) {
++		if (unlikely(millet_debug))
++			pr_err("monitor %d no hand shake!!", monitor);
++		return RET_ERR;
++	}
++	payload->monitor = monitor;
++	ktime_get_ts64(&ts);
++	payload->tm.sec  = ts.tv_sec;
++	payload->tm.nsec = ts.tv_nsec;
++	monitor_port = atomic_read(&sk->mod[monitor].port);
++	dump_send_msg(payload);
++	ret = nlmsg_unicast(sk->sock, skb, monitor_port);
++
++	if (ret < 0) {
++		if (millet_debug)
++			pr_err("nlmsg_unicast failed! %s errno %d\n",
++				__func__, ret);
++		return RET_ERR;
++	} else {
++		if (millet_debug)
++			pr_info("nlmsg_unicast snd msg success to %d\n",
++					monitor_port);
++	}
++
++	return RET_OK;
++}
++EXPORT_SYMBOL_GPL(millet_sendto_user);
++
++
++int millet_sendmsg(enum MILLET_TYPE type, struct task_struct *tsk,
++		struct millet_data *data)
++{
++	u64 walltime, timecost;
++	unsigned long flags;
++	int ret = RET_OK;
++
++	if (!TYPE_VALID(type)) {
++		pr_err("wrong type valid %d\n", type);
++		return RET_ERR;
++	}
++
++	if (!millet_sk.mod[type].send_to) {
++		pr_err("mod %d send_to interface is NULL\n", type);
++		return RET_ERR;
++	}
++
++	walltime = ktime_to_us(ktime_get());
++	ret = millet_sk.mod[type].send_to(tsk, data, &millet_sk);
++
++	if (!atomic_read(&millet_sk.mod[type].has_init))
++                return ret;
++
++	spin_lock_irqsave(&millet_sk.mod[type].lock, flags);
++
++	if (ret < 0) {
++		millet_sk.mod[type].stat.send_fail++;
++	} else if (ret > 0)
++		millet_sk.mod[type].stat.send_suc++;
++
++	timecost = ktime_to_us(ktime_get()) - walltime;
++	millet_sk.mod[type].stat.runtime += timecost;
++	spin_unlock_irqrestore(&millet_sk.mod[type].lock, flags);
++
++	return ret;
++}
++EXPORT_SYMBOL_GPL(millet_sendmsg);
++
++
++static void recv_handler(struct sk_buff *skb)
++{
++	struct millet_userconf *payload = NULL;
++	struct nlmsghdr *nlh = NULL;
++	unsigned int msglen = sizeof(struct millet_userconf);
++	uid_t uid = 0;
++	int from = -1;
++
++	if (!skb) {
++		pr_err("recv_handler %s: skb is	NULL!\n", __func__);
++		return;
++	}
++
++	uid = (*NETLINK_CREDS(skb)).uid.val;
++	if (uid > 1000) {
++		pr_err("uid: %d, permission denied\n", uid);
++		return;
++	}
++
++	if (millet_debug)
++		pr_info("kernel millet receive msg now\n");
++
++	if (unlikely(skb->len < NLMSG_SPACE(0))) {
++		pr_err("msg len is invalid\n");
++		return;
++	}
++
++	nlh = nlmsg_hdr(skb);
++	if (nlh->nlmsg_len < NLMSG_SPACE(msglen)) {
++		pr_err("msg len err %d need %d\n",
++		       nlh->nlmsg_len, NLMSG_SPACE(msglen));
++		return;
++	}
++
++	from = nlh->nlmsg_pid;
++	payload = (struct millet_userconf *) NLMSG_DATA(nlh);
++	if (payload->src_port != MILLET_USER_ID) {
++		if (unlikely(millet_debug)) {
++			pr_err("src_port %lu invalid! from %d need len %d len %d\n",
++		       		payload->src_port,
++				from,
++				nlh->nlmsg_len,
++				NLMSG_SPACE(msglen));
++			pr_err("-------invalid msg dump------");
++			pr_err("**current pid %d****\n", current->pid);
++		}
++		dump_recv_msg(payload);
++		return;
++	}
++
++	if (payload->dst_port != MILLET_KERNEL_ID) {
++		pr_err("dst_port is %lu not kernel!\n",
++		       payload->dst_port);
++		return;
++	}
++
++	if (!TYPE_VALID(payload->owner)) {
++		pr_err("mod %d is not valid!\n",
++		       payload->owner);
++		return;
++	}
++
++	switch (payload->msg_type) {
++	case LOOPBACK_MSG: {
++		struct millet_data data;
++		data.msg_type = LOOPBACK_MSG;
++		data.owner = payload->owner;
++		atomic_set(&millet_sk.mod[payload->owner].port, from);
++		atomic_set(&millet_sk.mod[payload->owner].loop_init, 1);
++		dump_recv_msg(payload);
++		millet_sendto_user(current, &data, &millet_sk);
++		break;
++	}
++
++	case MSG_TO_KERN: {
++		if (millet_sk.mod[payload->owner].recv_from)
++			millet_sk.mod[payload->owner].recv_from(
++				payload, sizeof(struct millet_userconf));
++
++		if (millet_debug)
++			dump_recv_msg(payload);
++		break;
++	}
++
++	default:
++		pr_err("msg type is valid %d\n", payload->msg_type);
++		break;
++	}
++}
++
++static int millet_sock_show(struct seq_file *m, void *v)
++{
++	int i;
++	unsigned long flags;
++	uid_t inner_uid;
++	u64 send_suc[MILLET_TYPES_NUM];
++	u64 send_fail[MILLET_TYPES_NUM];
++	u64 runtime[MILLET_TYPES_NUM];
++	u64 total_send_suc, total_send_fail, total_runtime;
++
++	memset(send_suc, 0, sizeof(u64) * MILLET_TYPES_NUM);
++	memset(send_fail, 0, sizeof(u64) * MILLET_TYPES_NUM);
++	memset(runtime, 0, sizeof(u64) * MILLET_TYPES_NUM);
++
++	for (i = O_TYPE + 1; i < MILLET_TYPES_NUM; i++) {
++		spin_lock_irqsave(&millet_sk.mod[i].lock, flags);
++		send_suc[i] = millet_sk.mod[i].stat.send_suc;
++		send_fail[i] = millet_sk.mod[i].stat.send_fail;
++		runtime[i] = millet_sk.mod[i].stat.runtime;
++		spin_unlock_irqrestore(&millet_sk.mod[i].lock, flags);
++	}
++
++	total_send_suc = total_send_fail = total_runtime = 0;
++	seq_printf(m, "-----------------------------\n\n");
++	for (i = O_TYPE + 1; i < MILLET_TYPES_NUM; i++) {
++		if (!send_suc[i] && !send_fail[i])
++			continue;
++
++		total_send_suc += send_suc[i];
++		total_send_fail += send_fail[i];
++		total_runtime += runtime[i];
++
++		seq_printf(m, "name: %s mod id %d:\n",
++		           millet_sk.mod[i].name, i);
++		seq_printf(m, "send suc: %llu\n", send_suc[i]);
++		seq_printf(m, "send fail: %llu\n", send_fail[i]);
++		seq_printf(m, "runtime: %llu us\n\n", runtime[i]);
++
++	}
++
++	seq_printf(m, "---------total info--------------------\n");
++	seq_printf(m, "send_suc: %llu\n", total_send_suc);
++	seq_printf(m, "send_fail: %llu\n", total_send_fail);
++	seq_printf(m, "runtime: %llu us\n", total_runtime);
++	seq_printf(m, "core_uid_rec:\n");
++	core_uid_hash_show(m, ",");
++	seq_printf(m, "\nuid_rec:\n");
++	uid_rec_hash_show(m, "\t");
++	seq_printf(m, "\ncore_black_pid_rec:\n");
++	for (i = 0; i < MAX_REC_BLACK_UID; i++) {
++		inner_uid = atomic_read(&core_black_pid_rec[i]);
++		if (inner_uid > 0)
++			seq_printf(m, "%d,", inner_uid);
++	}
++	seq_printf(m, "\ncore_black_uid_rec:\n");
++	for (i = 0; i < MAX_REC_BLACK_UID; i++) {
++		inner_uid = atomic_read(&core_black_uid_rec[i]);
++		if (inner_uid > 0)
++			seq_printf(m, "%d,", inner_uid);
++	}
++	return 0;
++}
++
++static int millet_stat_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, millet_sock_show, NULL);
++}
++
++static void stat_reset(void)
++{
++	int i;
++	unsigned long flags;
++
++	for (i = O_TYPE + 1; i < MILLET_TYPES_NUM; i++) {
++		spin_lock_irqsave(&millet_sk.mod[i].lock, flags);
++		millet_sk.mod[i].stat.send_suc = 0;
++		millet_sk.mod[i].stat.send_fail = 0;
++		millet_sk.mod[i].stat.runtime = 0;
++		spin_unlock_irqrestore(&millet_sk.mod[i].lock, flags);
++	}
++}
++
++static ssize_t millet_stat_write(struct file *filp,
++		const char __user *buf, size_t count, loff_t *f_ops)
++{
++	unsigned char tmp = 0;
++	int value = 0;
++
++	get_user(tmp, buf);
++	value = simple_strtol(&tmp, NULL, 10);
++	pr_info("input value number: %d\n", value);
++	if (value == 1)
++		stat_reset();
++
++	printk(KERN_WARNING "stat reset now\n");
++	return count;
++}
++
++static const struct file_operations millet_proc_fops = {
++	.owner   = THIS_MODULE,
++	.open    = millet_stat_open,
++	.read    = seq_read,
++	.write   = millet_stat_write,
++	.llseek  = seq_lseek,
++	.release = single_release,
++};
++
++static int millet_version_show(struct seq_file *m, void *v)
++{
++	seq_printf(m, "%d\n", millet_v);
++	return 0;
++}
++
++static int millet_version_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, millet_version_show, NULL);
++}
++
++static const struct file_operations millet_version_fops = {
++	.owner   = THIS_MODULE,
++	.open    = millet_version_open,
++	.read    = seq_read,
++	.llseek  = seq_lseek,
++	.release = single_release,
++};
++
++int register_millet_hook(int type, recv_hook recv_from,
++		send_hook send_to, init_hook init)
++{
++	if (!TYPE_VALID(type)) {
++		pr_err("%s: type is invalid! %d\n",
++				__func__, type);
++		return RET_ERR;
++	}
++
++	if (millet_sk.mod[type].init) {
++		pr_err("%s: init has been registered %d\n",
++		       __func__, type);
++		return RET_ERR;
++	} else
++		millet_sk.mod[type].init = init;
++
++	if (millet_sk.mod[type].recv_from) {
++		pr_err("%s: recv_from has been registered %d\n",
++		       __func__, type);
++		return RET_ERR;
++	} else
++		millet_sk.mod[type].recv_from = recv_from;
++
++	if (millet_sk.mod[type].send_to) {
++		pr_err("%s: send_to has been registered %d\n",
++		       __func__, type);
++		return RET_ERR;
++	} else
++		millet_sk.mod[type].send_to = send_to;
++
++	if (millet_debug) {
++		printk("type %d register hook\n", type);
++		dump_stack();
++	}
++
++	return RET_OK;
++}
++EXPORT_SYMBOL_GPL(register_millet_hook);
++
++
++int unregister_millet_hook(int type)
++{
++	if (!TYPE_VALID(type)) {
++		pr_err("%s: type is invalid! %d\n",
++		       __func__, type);
++		return RET_ERR;
++	}
++
++	millet_sk.mod[type].recv_from = NULL;
++	millet_sk.mod[type].send_to = NULL;
++	millet_sk.mod[type].init = NULL;
++	return RET_OK;
++}
++EXPORT_SYMBOL_GPL(unregister_millet_hook);
++
++int init_millet_subsystem(int type)
++{
++	if (!TYPE_VALID(type)) {
++		pr_err("%s: type is invalid! %d\n",
++				__func__, type);
++		return RET_ERR;
++	}
++
++	atomic_set(&millet_sk.mod[type].port, 0);
++	atomic_set(&millet_sk.mod[type].loop_init, 0);
++	spin_lock_init(&millet_sk.mod[type].lock);
++	if (millet_sk.mod[type].init)
++		millet_sk.mod[type].init(&millet_sk);
++
++//	strlcpy(millet_sk.mod[type].name, NAME_ARRAY[type], NAME_MAXLEN);
++	strcpy(millet_sk.mod[type].name, NAME_ARRAY[type]);
++	return RET_OK;
++}
++EXPORT_SYMBOL_GPL(init_millet_subsystem);
++
++
++static int __init millet_init(void)
++{
++	int ret = RET_ERR;
++	struct proc_dir_entry *millet_stat_entry = NULL;
++	struct proc_dir_entry *millet_version_entry = NULL;
++
++	struct netlink_kernel_cfg cfg = {
++		.input = recv_handler,
++	};
++
++	hash_init(core_uid_hashtable);
++	hash_init(uid_rec_hashtable);
++
++	pr_err("enter millet_init func!\n");
++	millet_sk.sock =
++		netlink_kernel_create(&init_net, NETLINK_MILLET, &cfg);
++	if (!millet_sk.sock) {
++		pr_err("%s: create socket error!\n", __func__);
++		return ret;
++	}
++
++	millet_rootdir = proc_mkdir("millet", NULL);
++	if (!millet_rootdir)
++		pr_err("create /proc/millet failed\n");
++	else {
++		millet_stat_entry = proc_create("millet_stat",
++			0644, millet_rootdir, &millet_proc_fops);
++		if (!millet_stat_entry)
++			pr_err("create millet stat failed\n");
++
++		millet_version_entry = proc_create("version",
++			0644, millet_rootdir, &millet_version_fops);
++		if (!millet_version_entry)
++			pr_err("create millet version failed\n");
++	}
++
++	return RET_OK;
++}
++
++late_initcall(millet_init);
++
++static void __exit millet_exit(void)
++{
++	if (millet_rootdir) {
++		remove_proc_entry("millet_stat", millet_rootdir);
++		remove_proc_entry("version", millet_rootdir);
++		remove_proc_entry("millet", NULL);
++	}
++
++	if (millet_sk.sock) {
++		netlink_kernel_release(millet_sk.sock);
++		millet_sk.sock = NULL;
++	}
++
++	uid_rec_hash_clear();
++	core_uid_hash_clear();
++}
++module_exit(millet_exit);
++
++MODULE_DESCRIPTION("Millet smart frozen control subsystem");
++
++MODULE_LICENSE("GPL");
++// END Power_ProcessFreeze
+diff --git a/drivers/xiaomi/millet/millet_hs.c b/drivers/xiaomi/millet/millet_hs.c
+new file mode 100644
+index 0000000000..5518f16139
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_hs.c
+@@ -0,0 +1,70 @@
++// MIUI ADD: Power_ProcessFreeze
++#define pr_fmt(fmt) "millet-millet_hs: " fmt
++
++#include <linux/module.h>
++#include <linux/kernel.h>
++#include <linux/types.h>
++#include "millet.h"
++extern int millet_sendmsg(enum MILLET_TYPE type, struct task_struct *t,
++		struct millet_data *data);
++extern int millet_sendto_user(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk);
++extern int register_millet_hook(int type, recv_hook recv_from, send_hook send_to,
++		init_hook init);
++extern int unregister_millet_hook(int type);
++extern int init_millet_subsystem(int type);
++
++
++
++static int hs_sendmsg(struct task_struct *tsk,
++                struct millet_data *data, struct millet_sock *sk)
++{
++        int ret = 0;
++
++        if (!sk || !data) {
++                pr_err("%s input invalid\n", __FUNCTION__);
++                return RET_ERR;
++        }
++
++        data->msg_type = MSG_TO_USER;
++        data->owner = HANDSHK_TYPE;
++	ret = millet_sendto_user(tsk, data, sk);
++
++	return ret;
++}
++
++static void hs_recv_hook(void *nouse, unsigned int len)
++{
++	struct millet_data data;
++
++	millet_sendmsg(HANDSHK_TYPE, current, &data);
++}
++
++static void hs_init_millet(struct millet_sock *sk)
++{
++	if (sk) {
++		sk->mod[HANDSHK_TYPE].monitor = SIG_TYPE;
++		atomic_set(&sk->mod[HANDSHK_TYPE].has_init, 1);
++	}
++}
++static int __init millet_hs_init(void)
++{
++
++	pr_err("enter millet_hs_init func!\n");
++	register_millet_hook(HANDSHK_TYPE, hs_recv_hook, hs_sendmsg,
++		hs_init_millet);
++	init_millet_subsystem(HANDSHK_TYPE);
++
++	return RET_OK;
++}
++
++static void __exit millet_hs_exit(void)
++{
++	unregister_millet_hook(HANDSHK_TYPE);
++}
++
++module_init(millet_hs_init);
++module_exit(millet_hs_exit);
++
++MODULE_LICENSE("GPL");
++// END Power_ProcessFreeze
+diff --git a/drivers/xiaomi/millet/millet_pkg.c b/drivers/xiaomi/millet/millet_pkg.c
+new file mode 100644
+index 0000000000..31d9a3bff4
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_pkg.c
+@@ -0,0 +1,392 @@
++// MIUI ADD: Power_ProcessFreeze
++#define pr_fmt(fmt) "millet-millet_pkg: " fmt
++
++#include <linux/module.h>
++#include <linux/kernel.h>
++#include <linux/skbuff.h>
++#include <linux/file.h>
++#include <linux/netfilter.h>
++#include <linux/netfilter_ipv4.h>
++#include <linux/netfilter_ipv6.h>
++#include <linux/spinlock.h>
++#include <linux/rbtree.h>
++#include <linux/ktime.h>
++#include <linux/time.h>
++#include <linux/list.h>
++#include <linux/types.h>
++#include <net/sock.h>
++#include <net/ip.h>
++#include <net/tcp.h>
++#include <net/inet_hashtables.h>
++#include <net/inet6_hashtables.h>
++#include <linux/slab.h>
++#include "millet.h"
++
++extern int freezebinder_enable;
++extern int frozen_uid_min;
++extern atomic_t core_black_pid_rec[MAX_REC_BLACK_UID];
++extern atomic_t core_black_uid_rec[MAX_REC_BLACK_UID];
++extern bool millet_binder_switch;
++extern int millet_sendmsg(enum MILLET_TYPE type, struct task_struct *t,
++		struct millet_data *data);
++extern int millet_sendto_user(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk);
++extern int register_millet_hook(int type, recv_hook recv_from, send_hook send_to,
++		init_hook init);
++extern int unregister_millet_hook(int type);
++extern int init_millet_subsystem(int type);
++extern int millet_debug;
++
++int pkg_stat_show(struct seq_file *m, void *v)
++{
++	uid_rec_hash_show(m, "\t");
++	seq_printf(m, "\n");
++
++	return 0;
++}
++
++static void pkg_add_uid(uid_t uid, int maxsize, atomic_t *uid_rec)
++{
++	int i, j;
++	uid_t inner_uid;
++
++	for (i = 0, j = maxsize; i < maxsize; i++) {
++		inner_uid = atomic_read(&uid_rec[i]);
++		if (inner_uid == 0 && j == maxsize)
++			j = i;
++		else if (inner_uid == uid)
++			goto out;
++	}
++
++	if (j < maxsize)
++		atomic_set(&uid_rec[j], uid);
++	else
++		pr_err("%s : add uid:%d failed (full)!\n", __func__, uid);
++
++out:
++	return;
++}
++
++static int pkg_sendmsg(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk)
++{
++	int ret = RET_OK;
++
++	if (!sk || !data || !tsk) {
++		pr_err("%s input invalid\n", __FUNCTION__);
++		return RET_ERR;
++	}
++
++	data->msg_type = MSG_TO_USER;
++	data->owner = PKG_TYPE;
++	data->uid = data->mod.k_priv.pkg.pkg_owner;
++	ret = millet_sendto_user(tsk, data, sk);
++
++	return ret;
++}
++
++static void pkg_del_uid(uid_t uid, int maxsize, atomic_t *uid_rec)
++{
++	int i;
++	uid_t inner_uid;
++
++	for (i = 0; i < maxsize; i++) {
++		inner_uid = (uid_t) atomic_read(&uid_rec[i]);
++		if (inner_uid == uid) {
++			atomic_set(&uid_rec[i], 0);
++			break;
++		}
++	}
++
++	return;
++}
++
++static int find_and_clear_uid(uid_t uid, int maxsize, atomic_t *uid_rec, bool clear)
++{
++	int found = 0;
++	int i = 0;
++	uid_t inner_uid;
++
++	for (i = 0; i < maxsize; i++) {
++		inner_uid = atomic_read(&uid_rec[i]);
++		if (unlikely(inner_uid == uid)) {
++			if (clear) {
++				if (atomic_cmpxchg(&uid_rec[i], uid, 0) == uid)
++					found = 1;
++			} else {
++				found = 1;
++			}
++			break;
++		}
++	}
++
++	return found;
++}
++
++int find_and_clear_piduid(uid_t uid, struct task_struct *src, uid_t dstuid)
++{
++	int found = 0;
++	uid_t realuid;
++
++	if (freezebinder_enable == 0 || uid == 0)
++		return 1;
++
++	found = core_uid_hash_find(dstuid);
++	if (found) {
++		if (millet_debug)
++			pr_err("find_and_clear_piduid dstuid srcuid=%d srcpid=%d, dstuid=%d\n",
++				uid, src->pid, dstuid);
++		return found;
++	}
++
++	found = find_and_clear_uid(src->pid, MAX_REC_BLACK_UID,
++			core_black_pid_rec, false);
++	if (found)
++		return 0;
++
++	realuid = uid % 100000;
++	if (realuid < frozen_uid_min) {
++		found = find_and_clear_uid(realuid, MAX_REC_BLACK_UID,
++				core_black_uid_rec, false);
++		if (found)
++			return 0;
++		if (millet_debug)
++			pr_err("find_and_clear_piduid realuid srcuid=%d srcpid=%d, dstuid=%d\n",
++				uid, src->pid, dstuid);
++		return 1;
++	}
++
++	found = core_uid_hash_find(uid);
++	if (found && millet_debug)
++		pr_err("find_and_clear_piduid srcuid srcuid=%d srcpid=%d, dstuid=%d\n",
++			uid, src->pid, dstuid);
++	return found;
++}
++EXPORT_SYMBOL_GPL(find_and_clear_piduid);
++
++static void pkg_recv_hook(void *data, unsigned int len)
++{
++	struct millet_userconf *payload = (struct millet_userconf *) data;
++	struct millet_data dat;
++	int ret;
++
++	switch (payload->mod.u_priv.pkg.cmd) {
++	case ADD_UID:
++		uid_rec_hash_add(payload->mod.u_priv.pkg.uid);
++		break;
++	case DEL_UID:
++		uid_rec_hash_del(payload->mod.u_priv.pkg.uid);
++		break;
++	case CLEAR_ALL_UID:
++		uid_rec_hash_clear();
++		break;
++	case ADD_CORE_UID:
++		if (MAGIC_FREEZE_BINDER == payload->mod.u_priv.pkg.uid) {
++			freezebinder_enable = 1;
++			dat.mod.k_priv.pkg.owner_pid = 0;
++			dat.mod.k_priv.pkg.pkg_owner = (int) MAGIC_FREEZE_BINDER;
++			if (millet_sendmsg(PKG_TYPE, current, &dat) < 0)
++				pr_err("%s : up report failed!\n", __func__);
++			pr_err("freezebinder_enable=%d : set!\n", freezebinder_enable);
++			break;
++		}
++		ret = core_uid_hash_add(payload->mod.u_priv.pkg.uid);
++		if (ret < 0)
++			pr_err("%s: core_uid_hash_add failed for uid %d, ret=%d\n",
++				__func__, payload->mod.u_priv.pkg.uid, ret);
++		break;
++	case DEL_CORE_UID:
++		if (MAGIC_FREEZE_BINDER == payload->mod.u_priv.pkg.uid) {
++			freezebinder_enable = 0;
++			pr_err("freezebinder_enable=%d : set!\n", freezebinder_enable);
++			break;
++		}
++		core_uid_hash_del(payload->mod.u_priv.pkg.uid);
++		break;
++	case ADD_CORE_BLACK_PID:
++		pkg_add_uid(payload->mod.u_priv.pkg.uid, MAX_REC_BLACK_UID,
++				core_black_pid_rec);
++		break;
++	case DEL_CORE_BLACK_PID:
++		pkg_del_uid(payload->mod.u_priv.pkg.uid, MAX_REC_BLACK_UID,
++				core_black_pid_rec);
++		break;
++	case ADD_CORE_BLACK_UID:
++		pkg_add_uid(payload->mod.u_priv.pkg.uid, MAX_REC_BLACK_UID,
++				core_black_uid_rec);
++		break;
++	case DEL_CORE_BLACK_UID:
++		pkg_del_uid(payload->mod.u_priv.pkg.uid, MAX_REC_BLACK_UID,
++				core_black_uid_rec);
++		break;
++	default:
++		break;
++	}
++
++	return;
++}
++
++static void pkg_init_millet(struct millet_sock *sk)
++{
++	if (sk) {
++		sk->mod[PKG_TYPE].monitor = PKG_TYPE;
++		atomic_set(&sk->mod[PKG_TYPE].has_init, 1);
++	}
++}
++static uid_t __sock_i_uid(struct sock *sk)
++{
++	uid_t uid;
++
++	if (sk) {
++		read_lock_bh(&sk->sk_callback_lock);
++		uid = sk->sk_socket ? SOCK_INODE(sk->sk_socket)->i_uid.val : 0;
++		read_unlock_bh(&sk->sk_callback_lock);
++		return uid;
++	}
++
++	return 0;
++}
++
++static unsigned int pkg_ip4_in(void *priv, struct sk_buff *skb,
++		const struct nf_hook_state *state)
++{
++	struct sock *sk;
++	struct millet_data data;
++	uid_t uid;
++	int found;
++	int protocol;
++
++	protocol = ip_hdr(skb)->protocol;
++	if (protocol != IPPROTO_TCP)
++		return NF_ACCEPT;
++
++	sk = skb_to_full_sk(skb);
++	if (sk == NULL || !sk_fullsock(sk))
++		return NF_ACCEPT;
++
++	uid = __sock_i_uid(sk);
++	if (uid < UID_MIN_VALUE)
++		return NF_ACCEPT;
++
++	found = uid_rec_hash_find_and_clear(uid);
++	if (!found)
++		return NF_ACCEPT;
++	data.mod.k_priv.pkg.owner_pid = 0;
++	data.mod.k_priv.pkg.pkg_owner = (int) uid;
++	if (millet_sendmsg(PKG_TYPE, current, &data) < 0)
++		pr_err("%s : up report failed!\n", __func__);
++
++	return NF_ACCEPT;
++}
++
++static unsigned int pkg_ip6_in(void *priv, struct sk_buff *skb,
++		const struct nf_hook_state *state)
++{
++	struct sock *sk;
++	struct millet_data data;
++	unsigned int thoff = 0;
++	unsigned short frag_off = 0;
++	int protohdr;
++	uid_t uid;
++	int found;
++
++	protohdr = ipv6_find_hdr(skb, &thoff, -1, &frag_off, NULL);
++	if (protohdr != IPPROTO_TCP)
++		return NF_ACCEPT;
++
++	sk = skb_to_full_sk(skb);
++	if (sk == NULL || !sk_fullsock(sk))
++		return NF_ACCEPT;
++
++	uid = __sock_i_uid(sk);
++	if (uid < UID_MIN_VALUE)
++		return NF_ACCEPT;
++
++	found = uid_rec_hash_find_and_clear(uid);
++	if (!found)
++		return NF_ACCEPT;
++
++	data.mod.k_priv.pkg.owner_pid = 0;
++	data.mod.k_priv.pkg.pkg_owner = (int) uid;
++	if (millet_sendmsg(PKG_TYPE, current, &data) < 0)
++		pr_err("%s : up report failed!\n", __func__);
++
++	return NF_ACCEPT;
++}
++
++static inline unsigned int pkg_ip4_out(void *priv, struct sk_buff *skb,
++		const struct nf_hook_state *state)
++{
++	return NF_ACCEPT;
++}
++
++static inline unsigned int pkg_ip6_out(void *priv, struct sk_buff *skb,
++		const struct nf_hook_state *state)
++{
++	return NF_ACCEPT;
++}
++
++static struct nf_hook_ops pkg_nf_ops[] = {
++
++		{
++				.hook        =    pkg_ip4_in,
++				.pf        =    NFPROTO_IPV4,
++				.hooknum    =    NF_INET_LOCAL_IN,
++				.priority    =    NF_IP_PRI_SELINUX_LAST + 1,
++		},
++		{
++				.hook   =    pkg_ip6_in,
++				.pf        =    NFPROTO_IPV6,
++				.hooknum    =    NF_INET_LOCAL_IN,
++				.priority    =    NF_IP6_PRI_SELINUX_LAST + 1,
++		},
++
++		{
++				.hook        =    pkg_ip4_out,
++				.pf        =    NFPROTO_IPV4,
++				.hooknum    =    NF_INET_LOCAL_OUT,
++				.priority    =    NF_IP_PRI_SELINUX_LAST + 1,
++		},
++		{
++				.hook        =    pkg_ip6_out,
++				.pf        =    NFPROTO_IPV6,
++				.hooknum    =    NF_INET_LOCAL_OUT,
++				.priority    =    NF_IP6_PRI_SELINUX_LAST + 1,
++		},
++
++};
++
++static int __init millet_pkg_init(void)
++{
++	int ret;
++	struct net *net = &init_net;
++	freezebinder_enable = 0;
++	pr_err("enter millet_pkg_init func!\n");
++
++	ret = nf_register_net_hooks(net, pkg_nf_ops, ARRAY_SIZE(pkg_nf_ops));
++	if (ret < 0) {
++		pr_err("nf_register_hooks(millet hooks) error\n");
++		return RET_ERR;
++	}
++	pr_err("nf_register_hooks(millet hooks) success\n");
++	register_millet_hook(PKG_TYPE, pkg_recv_hook, pkg_sendmsg,
++			pkg_init_millet);
++	init_millet_subsystem(PKG_TYPE);
++
++	return RET_OK;
++}
++
++static void __exit millet_pkg_exit(void)
++{
++	struct net *net = &init_net;
++
++	unregister_millet_hook(PKG_TYPE);
++	nf_unregister_net_hooks(net, pkg_nf_ops, ARRAY_SIZE(pkg_nf_ops));
++}
++
++
++module_init(millet_pkg_init);
++module_exit(millet_pkg_exit);
++
++MODULE_LICENSE("GPL");
++// END Power_ProcessFreeze
+diff --git a/drivers/xiaomi/millet/millet_sig.c b/drivers/xiaomi/millet/millet_sig.c
+new file mode 100644
+index 0000000000..244ea8da2f
+--- /dev/null
++++ b/drivers/xiaomi/millet/millet_sig.c
+@@ -0,0 +1,83 @@
++// MIUI ADD: Power_ProcessFreeze
++#define pr_fmt(fmt) "millet_millet-sig: " fmt
++
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/freezer.h>
++#include <linux/signal.h>
++#include "millet.h"
++
++static int last_report_task;
++extern int millet_sendmsg(enum MILLET_TYPE type, struct task_struct *t,
++		struct millet_data *data);
++extern int millet_sendto_user(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk);
++extern int register_millet_hook(int type, recv_hook recv_from, send_hook send_to,
++		init_hook init);
++extern int init_millet_subsystem(int type);
++
++void millet_sig(void * d, int sig, struct task_struct *killer, struct task_struct *dst)
++{
++	struct millet_data data;
++
++	if (sig == SIGKILL
++			|| sig == SIGTERM
++			|| sig == SIGABRT
++			|| sig == SIGQUIT) {
++
++		data.mod.k_priv.sig.caller_task = current;
++		data.mod.k_priv.sig.killed_task = dst;
++		data.pri[0]= sig;
++		data.mod.k_priv.sig.reason = KILLED_BY_PRO;
++		millet_sendmsg(SIG_TYPE, dst, &data);
++	}
++}
++EXPORT_SYMBOL_GPL(millet_sig);
++
++static int signals_sendmsg(struct task_struct *tsk,
++		struct millet_data *data, struct millet_sock *sk)
++{
++	int ret = 0;
++
++	if (!sk || !data || !tsk) {
++		pr_err("%s input invalid\n", __FUNCTION__);
++		return RET_ERR;
++	}
++
++	data->mod.k_priv.sig.killed_pid = task_tgid_nr(tsk);
++	data->uid = task_uid(tsk).val;
++	data->msg_type = MSG_TO_USER;
++	data->owner = SIG_TYPE;
++
++	if (frozen_task_group(tsk)
++		&& (data->mod.k_priv.sig.killed_pid != *(int *)sk->mod[SIG_TYPE].priv)) {
++		*(int *)sk->mod[SIG_TYPE].priv = data->mod.k_priv.sig.killed_pid;
++		ret = millet_sendto_user(tsk, data, sk);
++	}
++
++	return ret;
++}
++
++static void signas_init_millet(struct millet_sock *sk)
++{
++	if (sk) {
++		sk->mod[SIG_TYPE].monitor = SIG_TYPE;
++		sk->mod[SIG_TYPE].priv = (void *)&last_report_task;
++		atomic_set(&sk->mod[SIG_TYPE].has_init, 1);
++	}
++}
++
++static int __init sig_mod_init(void)
++{
++	pr_err("enter sig_mod_init func!\n");
++
++	register_millet_hook(SIG_TYPE, NULL,
++		signals_sendmsg, signas_init_millet);
++	init_millet_subsystem(SIG_TYPE);
++
++	return 0;
++}
++
++module_init(sig_mod_init);
++MODULE_LICENSE("GPL");
++// END Power_ProcessFreeze
+diff --git a/drivers/xiaomi/millet/uapi/millet.h b/drivers/xiaomi/millet/uapi/millet.h
+new file mode 100644
+index 0000000000..d8e4c6b407
+--- /dev/null
++++ b/drivers/xiaomi/millet/uapi/millet.h
+@@ -0,0 +1,180 @@
++// MIUI ADD: Power_ProcessFreeze
++#ifndef UAPI_MILLET_H
++#define UAPI_MILLET_H
++
++#ifndef NETLINK_MILLET
++#define NETLINK_MILLET		31
++#endif
++
++#define MILLET_KERNEL_ID	0x12341234
++#define MILLET_USER_ID		0xabcddcba
++#define UID_MIN_VALUE		10000
++#define NAME_MAXLEN		32
++#define EXT_LEN			6
++
++#ifndef ENUM_BINDER_STAT
++#define ENUM_BINDER_STAT
++enum BINDER_STAT {
++	BINDER_IN_IDLE,
++	BINDER_IN_BUSY,
++	BINDER_THREAD_IN_BUSY,
++	BINDER_PROC_IN_BUSY,
++	BINDER_IN_TRANSACTION,
++	BINDER_ST_NUM,
++};
++#endif
++
++enum MILLET_VERSION {
++	VERSION_1_0 = 1,
++	VERSION_2_0,
++};
++
++enum SIG_STAT {
++	KILLED_BY_PRO,
++	KILLED_BY_LMK,
++};
++
++enum MSG_TYPE {
++	O_MSG,
++	LOOPBACK_MSG,
++	MSG_TO_USER,
++	MSG_TO_KERN,
++	MSG_END,
++};
++
++#define MSG_VALID(x) ((x > O_MSG) && (x < MSG_END))
++
++enum MILLET_TYPE {
++	O_TYPE,
++	SIG_TYPE,
++	BINDER_TYPE,
++	BINDER_ST_TYPE,
++	MEM_TYPE,
++	PKG_TYPE,
++	HANDSHK_TYPE,
++	MILLET_TYPES_NUM,
++};
++
++#define TYPE_VALID(x) ((x > O_TYPE) && (x < MILLET_TYPES_NUM))
++static const char *NAME_ARRAY[NAME_MAXLEN] = {
++	"NULL",
++	"SIG",
++	"BINDER",
++	"BINDER_STAT",
++	"MEM",
++	"PKG",
++	"HANDSHK",
++	"invalid",
++};
++
++enum BINDER_EXTRA_MSG {
++	BINDER_BUFF_WARN,
++	BINDER_REPLY,
++	BINDER_TRANS,
++	BINDER_THREAD_HAS_WORK,
++	BINDER_TRANS_NO_FREEZEBINDER,
++};
++
++enum PKG_CMD {
++	CMD_NOP,
++	ADD_UID,
++	DEL_UID,
++	CLEAR_ALL_UID,
++	ADD_CORE_UID = 100,
++	DEL_CORE_UID = 101,
++	ADD_CORE_BLACK_PID = 102,
++	DEL_CORE_BLACK_PID = 103,
++	ADD_CORE_BLACK_UID = 104,
++	DEL_CORE_BLACK_UID = 105,
++	CMD_END,
++};
++
++struct time_stamp {
++	unsigned long long sec;
++	long nsec;
++};
++
++struct millet_data {
++	enum MILLET_TYPE owner;
++	enum MILLET_TYPE monitor;
++	enum MSG_TYPE msg_type;
++	unsigned long src_port;
++	unsigned long dst_port;
++	int uid;
++	struct time_stamp tm;
++	unsigned long pri[EXT_LEN];
++	union {
++		union {
++			struct sig_s {
++				void *caller_task;
++				void *killed_task;
++				int killed_pid;
++				enum SIG_STAT reason;
++			} sig;
++
++			union {
++				struct stat_s {
++					void *task;
++					int pid;
++					int tid;
++					enum BINDER_STAT reason;
++				} stat;
++				struct trans_s {
++					void *src_task;
++					void *dst_task;
++					int caller_uid;
++					int caller_pid;
++					int caller_tid;
++					int dst_pid;
++					bool tf_oneway;
++					unsigned int	code;
++				} trans;
++			} binder;
++
++			struct pkg_s {
++				int pkg_owner;
++				int owner_pid;
++			} pkg;
++
++			struct mem_s {
++			} mem;
++
++			struct game_s {
++			} game;
++
++		} k_priv;
++
++		union {
++			unsigned long data;
++		} comm;
++	} mod;
++
++};
++
++struct millet_userconf{
++	enum MILLET_TYPE owner;
++	enum MSG_TYPE msg_type;
++	unsigned long src_port;
++	unsigned long dst_port;
++	unsigned long pri[EXT_LEN];
++	union {
++		union {
++			unsigned long data;
++		} comm;
++
++		union {
++			struct pkg_user {
++				enum PKG_CMD cmd;
++				int uid;
++			} pkg;
++
++			struct binder_st_user {
++				int uid;
++			} binder_st;
++		} u_priv;
++	} mod;
++
++
++};
++#endif
++// END Power_ProcessFreeze
+diff --git a/include/linux/mi_kshrink_slabd.h b/include/linux/mi_kshrink_slabd.h
+new file mode 100644
+index 0000000000..df009413b4
+--- /dev/null
++++ b/include/linux/mi_kshrink_slabd.h
+@@ -0,0 +1,21 @@
++#ifndef _LINUX_MI_KSHRINK_SLABD_H
++#define _LINUX_MI_KSHRINK_SLABD_H
++
++#include <linux/types.h>
++#include <linux/gfp.h>
++
++struct mem_cgroup;
++
++#ifdef CONFIG_MI_KSHRINK_SLABD
++extern bool mi_should_shrink_slab_async(gfp_t gfp_mask, int nid,
++					struct mem_cgroup *memcg, int priority);
++#else
++static inline bool mi_should_shrink_slab_async(gfp_t gfp_mask, int nid,
++					       struct mem_cgroup *memcg,
++					       int priority)
++{
++	return false;
++}
++#endif
++
++#endif /* _LINUX_MI_KSHRINK_SLABD_H */
+diff --git a/include/uapi/linux/millet.h b/include/uapi/linux/millet.h
+new file mode 100644
+index 0000000000..d8e4c6b407
+--- /dev/null
++++ b/include/uapi/linux/millet.h
+@@ -0,0 +1,180 @@
++// MIUI ADD: Power_ProcessFreeze
++#ifndef UAPI_MILLET_H
++#define UAPI_MILLET_H
++
++#ifndef NETLINK_MILLET
++#define NETLINK_MILLET		31
++#endif
++
++#define MILLET_KERNEL_ID	0x12341234
++#define MILLET_USER_ID		0xabcddcba
++#define UID_MIN_VALUE		10000
++#define NAME_MAXLEN		32
++#define EXT_LEN			6
++
++#ifndef ENUM_BINDER_STAT
++#define ENUM_BINDER_STAT
++enum BINDER_STAT {
++	BINDER_IN_IDLE,
++	BINDER_IN_BUSY,
++	BINDER_THREAD_IN_BUSY,
++	BINDER_PROC_IN_BUSY,
++	BINDER_IN_TRANSACTION,
++	BINDER_ST_NUM,
++};
++#endif
++
++enum MILLET_VERSION {
++	VERSION_1_0 = 1,
++	VERSION_2_0,
++};
++
++enum SIG_STAT {
++	KILLED_BY_PRO,
++	KILLED_BY_LMK,
++};
++
++enum MSG_TYPE {
++	O_MSG,
++	LOOPBACK_MSG,
++	MSG_TO_USER,
++	MSG_TO_KERN,
++	MSG_END,
++};
++
++#define MSG_VALID(x) ((x > O_MSG) && (x < MSG_END))
++
++enum MILLET_TYPE {
++	O_TYPE,
++	SIG_TYPE,
++	BINDER_TYPE,
++	BINDER_ST_TYPE,
++	MEM_TYPE,
++	PKG_TYPE,
++	HANDSHK_TYPE,
++	MILLET_TYPES_NUM,
++};
++
++#define TYPE_VALID(x) ((x > O_TYPE) && (x < MILLET_TYPES_NUM))
++static const char *NAME_ARRAY[NAME_MAXLEN] = {
++	"NULL",
++	"SIG",
++	"BINDER",
++	"BINDER_STAT",
++	"MEM",
++	"PKG",
++	"HANDSHK",
++	"invalid",
++};
++
++enum BINDER_EXTRA_MSG {
++	BINDER_BUFF_WARN,
++	BINDER_REPLY,
++	BINDER_TRANS,
++	BINDER_THREAD_HAS_WORK,
++	BINDER_TRANS_NO_FREEZEBINDER,
++};
++
++enum PKG_CMD {
++	CMD_NOP,
++	ADD_UID,
++	DEL_UID,
++	CLEAR_ALL_UID,
++	ADD_CORE_UID = 100,
++	DEL_CORE_UID = 101,
++	ADD_CORE_BLACK_PID = 102,
++	DEL_CORE_BLACK_PID = 103,
++	ADD_CORE_BLACK_UID = 104,
++	DEL_CORE_BLACK_UID = 105,
++	CMD_END,
++};
++
++struct time_stamp {
++	unsigned long long sec;
++	long nsec;
++};
++
++struct millet_data {
++	enum MILLET_TYPE owner;
++	enum MILLET_TYPE monitor;
++	enum MSG_TYPE msg_type;
++	unsigned long src_port;
++	unsigned long dst_port;
++	int uid;
++	struct time_stamp tm;
++	unsigned long pri[EXT_LEN];
++	union {
++		union {
++			struct sig_s {
++				void *caller_task;
++				void *killed_task;
++				int killed_pid;
++				enum SIG_STAT reason;
++			} sig;
++
++			union {
++				struct stat_s {
++					void *task;
++					int pid;
++					int tid;
++					enum BINDER_STAT reason;
++				} stat;
++				struct trans_s {
++					void *src_task;
++					void *dst_task;
++					int caller_uid;
++					int caller_pid;
++					int caller_tid;
++					int dst_pid;
++					bool tf_oneway;
++					unsigned int	code;
++				} trans;
++			} binder;
++
++			struct pkg_s {
++				int pkg_owner;
++				int owner_pid;
++			} pkg;
++
++			struct mem_s {
++			} mem;
++
++			struct game_s {
++			} game;
++
++		} k_priv;
++
++		union {
++			unsigned long data;
++		} comm;
++	} mod;
++
++};
++
++struct millet_userconf{
++	enum MILLET_TYPE owner;
++	enum MSG_TYPE msg_type;
++	unsigned long src_port;
++	unsigned long dst_port;
++	unsigned long pri[EXT_LEN];
++	union {
++		union {
++			unsigned long data;
++		} comm;
++
++		union {
++			struct pkg_user {
++				enum PKG_CMD cmd;
++				int uid;
++			} pkg;
++
++			struct binder_st_user {
++				int uid;
++			} binder_st;
++		} u_priv;
++	} mod;
++
++
++};
++#endif
++// END Power_ProcessFreeze
+diff --git a/include/uapi/linux/ntsync.h b/include/uapi/linux/ntsync.h
+new file mode 100644
+index 0000000000..6d06793512
+--- /dev/null
++++ b/include/uapi/linux/ntsync.h
+@@ -0,0 +1,59 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/*
++ * Kernel support for NT synchronization primitive emulation
++ *
++ * Copyright (C) 2021-2022 Elizabeth Figura <zfigura@codeweavers.com>
++ */
++
++#ifndef __LINUX_NTSYNC_H
++#define __LINUX_NTSYNC_H
++
++#include <linux/types.h>
++
++struct ntsync_sem_args {
++	__u32 count;
++	__u32 max;
++};
++
++struct ntsync_mutex_args {
++	__u32 owner;
++	__u32 count;
++};
++
++struct ntsync_event_args {
++	__u32 manual;
++	__u32 signaled;
++};
++
++#define NTSYNC_WAIT_REALTIME	0x1
++
++struct ntsync_wait_args {
++	__u64 timeout;
++	__u64 objs;
++	__u32 count;
++	__u32 index;
++	__u32 flags;
++	__u32 owner;
++	__u32 alert;
++	__u32 pad;
++};
++
++#define NTSYNC_MAX_WAIT_COUNT 64
++
++#define NTSYNC_IOC_CREATE_SEM		_IOW ('N', 0x80, struct ntsync_sem_args)
++#define NTSYNC_IOC_WAIT_ANY		_IOWR('N', 0x82, struct ntsync_wait_args)
++#define NTSYNC_IOC_WAIT_ALL		_IOWR('N', 0x83, struct ntsync_wait_args)
++#define NTSYNC_IOC_CREATE_MUTEX		_IOW ('N', 0x84, struct ntsync_mutex_args)
++#define NTSYNC_IOC_CREATE_EVENT		_IOW ('N', 0x87, struct ntsync_event_args)
++
++#define NTSYNC_IOC_SEM_RELEASE		_IOWR('N', 0x81, __u32)
++#define NTSYNC_IOC_MUTEX_UNLOCK		_IOWR('N', 0x85, struct ntsync_mutex_args)
++#define NTSYNC_IOC_MUTEX_KILL		_IOW ('N', 0x86, __u32)
++#define NTSYNC_IOC_EVENT_SET		_IOR ('N', 0x88, __u32)
++#define NTSYNC_IOC_EVENT_RESET		_IOR ('N', 0x89, __u32)
++#define NTSYNC_IOC_EVENT_PULSE		_IOR ('N', 0x8a, __u32)
++#define NTSYNC_IOC_SEM_READ		_IOR ('N', 0x8b, struct ntsync_sem_args)
++#define NTSYNC_IOC_MUTEX_READ		_IOR ('N', 0x8c, struct ntsync_mutex_args)
++#define NTSYNC_IOC_EVENT_READ		_IOR ('N', 0x8d, struct ntsync_event_args)
++
++#endif
+diff --git a/kernel/signal.c b/kernel/signal.c
+index cd8c1688a5..363bca0b89 100644
+--- a/kernel/signal.c
++++ b/kernel/signal.c
+@@ -1264,12 +1264,21 @@ specific_send_sig_info(int sig, struct siginfo *info, struct task_struct *t)
+ 	return send_signal(sig, info, t, PIDTYPE_PID);
+ }
+ 
++#ifdef CONFIG_MILLET_SIG
++extern void millet_sig(void *d, int sig, struct task_struct *killer,
++		       struct task_struct *dst);
++#endif
++
+ int do_send_sig_info(int sig, struct siginfo *info, struct task_struct *p,
+ 			enum pid_type type)
+ {
+ 	unsigned long flags;
+ 	int ret = -ESRCH;
+ 
++#ifdef CONFIG_MILLET_SIG
++	millet_sig(NULL, sig, current, p);
++#endif
++
+ 	if (lock_task_sighand(p, &flags)) {
+ 		ret = send_signal(sig, info, p, type);
+ 		unlock_task_sighand(p, &flags);
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 026331529a..e79e21dcc0 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -57,6 +57,7 @@
+ #include <linux/swapops.h>
+ #include <linux/balloon_compaction.h>
+ #include <linux/mi_reclaim.h>
++#include <linux/mi_kshrink_slabd.h>
+ 
+ #include "internal.h"
+ 
+@@ -702,9 +703,9 @@ static unsigned long shrink_slab_memcg(gfp_t gfp_mask, int nid,
+  *
+  * Returns the number of reclaimed slab objects.
+  */
+-static unsigned long shrink_slab(gfp_t gfp_mask, int nid,
+-				 struct mem_cgroup *memcg,
+-				 int priority)
++unsigned long shrink_slab(gfp_t gfp_mask, int nid,
++			  struct mem_cgroup *memcg,
++			  int priority)
+ {
+ 	unsigned long ret, freed = 0;
+ 	struct shrinker *shrinker;
+@@ -2831,8 +2832,11 @@ static bool shrink_node(pg_data_t *pgdat, struct scan_control *sc)
+ 			shrink_node_memcg(pgdat, memcg, sc, &lru_pages);
+ 			node_lru_pages += lru_pages;
+ 
+-			shrink_slab(sc->gfp_mask, pgdat->node_id, memcg,
+-					sc->priority);
++#ifdef CONFIG_MI_KSHRINK_SLABD
++			if (!mi_should_shrink_slab_async(sc->gfp_mask, pgdat->node_id, memcg, sc->priority))
++#endif
++				shrink_slab(sc->gfp_mask, pgdat->node_id, memcg,
++					    sc->priority);
+ 
+ 			/* Record the group's reclaim efficiency */
+ 			vmpressure(sc->gfp_mask, memcg, false,
+-- 
+2.47.3
+

@@ -1,0 +1,26 @@
+From 2925c5f11aa2422c1262a225e7900006232cbd36 Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sun, 20 Dec 2026 20:05:21 +0800
+Subject: [PATCH 12/14] dagu: spoof kernel release for HyperOS 4 miuitcptracker
+ BPF helper
+
+---
+ kernel/sys.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/sys.c b/kernel/sys.c
+index cf0c309e85..979e42aa3a 100644
+--- a/kernel/sys.c
++++ b/kernel/sys.c
+@@ -1233,7 +1233,7 @@ static bool should_spoof_kver_for_comm(const char *comm)
+ {
+ 	/* Match bpfloader and netbpfload only in mode 1 so system_server/vendor
+ 	 * see the real 4.19.325 version on Android 14-17 ROMs. */
+-	if (strstr(comm, "bpfload"))
++	if (strstr(comm, "bpfload") || strstr(comm, "miuitcptracker"))
+ 		return true;
+ 	return false;
+ }
+-- 
+2.47.3
+

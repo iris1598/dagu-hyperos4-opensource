@@ -1,0 +1,215 @@
+From e87bbefd523660d4834903200ce7dfeb6997ff6f Mon Sep 17 00:00:00 2001
+From: dagu-a17-builder <builder@local>
+Date: Sat, 19 Dec 2026 20:18:36 +0800
+Subject: [PATCH 01/14] dagu: Add Android 17 BPF uname spoof, HyperOS configs,
+ and Clang 19 fixes
+
+---
+ .../vendor/xiaomi/dagu-a17-hyperos.config     | 44 ++++++++++++++
+ .../input/misc/aw8697_haptic/aw8697_dagu.c    |  4 +-
+ drivers/power/supply/qcom/smb5-lib-dagu.c     |  4 +-
+ .../power/supply/ti/bq2597x_charger_dagu.c    |  4 +-
+ init/Kconfig                                  | 11 ++++
+ kernel/sys.c                                  | 58 +++++++++++++++++++
+ 6 files changed, 118 insertions(+), 7 deletions(-)
+ create mode 100644 arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+new file mode 100644
+index 0000000000..f2d5d57a24
+--- /dev/null
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -0,0 +1,44 @@
++# Identity
++CONFIG_LOCALVERSION="-perf-dagu-a17"
++CONFIG_LOCALVERSION_AUTO=n
++
++# Android 17 official ROM BPF uname compatibility (5.10.239-perf for BPF loaders)
++CONFIG_ANDROID_BPF_KVER_SPOOF=y
++
++# HyperOS & Android 15/16/17 PSI (match stock HyperOS 2.0 cmdline without disabling PSI)
++CONFIG_PSI=y
++CONFIG_CMDLINE="ramoops_memreserve=4M"
++
++# EROFS (compressed HyperOS / Android 16-17 system/product/system_ext images)
++CONFIG_EROFS_FS=y
++CONFIG_EROFS_FS_ZIP=y
++CONFIG_EROFS_FS_XATTR=y
++CONFIG_EROFS_FS_POSIX_ACL=y
++CONFIG_EROFS_FS_SECURITY=y
++CONFIG_EROFS_FS_PCPU_KTHREAD=y
++CONFIG_EROFS_FS_PCPU_KTHREAD_HIPRI=y
++
++# F2FS compression (Android 15/16/17 userdata/system support)
++CONFIG_F2FS_FS_COMPRESSION=y
++CONFIG_F2FS_FS_LZ4=y
++CONFIG_F2FS_FS_LZ4HC=y
++CONFIG_F2FS_FS_ZSTD=y
++
++# ZRAM writeback & memory tracking (HyperOS RAM extension compatibility)
++CONFIG_ZRAM_WRITEBACK=y
++CONFIG_ZRAM_MEMORY_TRACKING=y
++CONFIG_ZRAM_DEDUP=y
++CONFIG_CRYPTO_LZ4=y
++CONFIG_CRYPTO_LZ4HC=y
++CONFIG_CRYPTO_ZSTD=y
++
++# Android 16/17 core features
++CONFIG_MEMFD_ASHMEM_SHIM=y
++CONFIG_USERFAULTFD=y
++CONFIG_BPF_LSM=y
++CONFIG_FUSE_BPF=y
++CONFIG_BPF_EVENTS=y
++CONFIG_CGROUP_BPF=y
++CONFIG_CGROUP_FREEZER=y
++CONFIG_IKCONFIG=y
++CONFIG_IKCONFIG_PROC=y
+diff --git a/drivers/input/misc/aw8697_haptic/aw8697_dagu.c b/drivers/input/misc/aw8697_haptic/aw8697_dagu.c
+index b7c004361e..21b669bcb0 100644
+--- a/drivers/input/misc/aw8697_haptic/aw8697_dagu.c
++++ b/drivers/input/misc/aw8697_haptic/aw8697_dagu.c
+@@ -4404,9 +4404,9 @@ static int aw8697_parse_dt_common(struct device *dev, struct aw8697 *aw8697,
+ 			printk("%s Read qcom,wf-pattern property failed !\n",
+ 			       __func__);
+ 		}
+-		printk("%s %d  effect->pattern_length=%d  effect->pattern=%d \n",
++		printk("%s %d  effect->pattern_length=%d  effect->pattern=%p \n",
+ 		       __func__, __LINE__, effect->pattern_length,
+-		       (int)effect->pattern);
++		       effect->pattern);
+ 
+ 		effect->play_rate_us = config->play_rate_us;
+ 		rc = of_property_read_u32(child_node, "qcom,wf-play-rate-us",
+diff --git a/drivers/power/supply/qcom/smb5-lib-dagu.c b/drivers/power/supply/qcom/smb5-lib-dagu.c
+index 188f6754c3..134a6af3b2 100644
+--- a/drivers/power/supply/qcom/smb5-lib-dagu.c
++++ b/drivers/power/supply/qcom/smb5-lib-dagu.c
+@@ -3141,7 +3141,7 @@ int smblib_get_prop_batt_charge_done(struct smb_charger *chg,
+ 			if ((smblib_get_fastcharge_mode(chg) == true)
+ 				&& (pval.intval >= 98))
+ 				smblib_set_fastcharge_mode(chg, false);
+-				return 0;
++			return 0;
+ 		}
+ 
+ 		if (smblib_get_fastcharge_mode(chg) == true)
+@@ -10395,7 +10395,7 @@ static void smblib_charger_type_recheck(struct work_struct *work)
+ 	if (smblib_get_prop_dfp_mode(chg) != POWER_SUPPLY_TYPEC_NONE)
+ 		goto check_next;
+ 
+-		if (chg->typec_port && !chg->pr_swap_in_progress) {
++	if (chg->typec_port && !chg->pr_swap_in_progress) {
+ 
+ 			/*
+ 			 * Schedule the work to differentiate actual removal
+diff --git a/drivers/power/supply/ti/bq2597x_charger_dagu.c b/drivers/power/supply/ti/bq2597x_charger_dagu.c
+index 3b3b2baa63..7d39a48c11 100644
+--- a/drivers/power/supply/ti/bq2597x_charger_dagu.c
++++ b/drivers/power/supply/ti/bq2597x_charger_dagu.c
+@@ -1103,10 +1103,8 @@ static int bq2597x_get_adc_data(struct bq2597x *bq, int channel, int *result)
+ 		*result = t;
+ 		/* vbat need calibration read by NU2105 */
+ 		if (channel == ADC_VBAT) {
+-			kernel_neon_begin();
+-			t = t * (1 + 1.803 * 0.001);
++			t = div_u64((u64)t * 1001803ULL, 1000000ULL);
+ 			*result = t;
+-			kernel_neon_end();
+ 		}
+ 	} else {
+ 		ret = bq2597x_read_word(bq, ADC_REG_BASE + (channel << 1),
+diff --git a/init/Kconfig b/init/Kconfig
+index d51adb87d3..50e346bcb4 100644
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -2320,3 +2320,14 @@ config ARCH_HAS_SYSCALL_WRAPPER
+ 	def_bool n
+ 
+ source "init/Kconfig.gki"
++
++config ANDROID_BPF_KVER_SPOOF
++	bool "Android 17 BPF uname kernel version compatibility spoof"
++	default y
++	help
++	  Report a backport-compatible kernel release version (5.10.239-perf)
++	  in uname() for Android BPF loaders and networking daemons
++	  (bpfloader, netbpfload, netd, system_server, network_stack, clatd)
++	  so official Android 16/17 ROMs without userspace ro.bpf.kver_override
++	  accept this 4.19.325 kernel with 5.10 BPF backports.
++	  Controlled via kver_spoof_mode=0|1|2 (cmdline or sysfs param).
+diff --git a/kernel/sys.c b/kernel/sys.c
+index fa98ba2e9e..2078fccdfe 100644
+--- a/kernel/sys.c
++++ b/kernel/sys.c
+@@ -1214,10 +1214,68 @@ DECLARE_RWSEM(uts_sem);
+  * Instead we map 3.x to 2.6.40+x, so e.g. 3.0 would be 2.6.40
+  * And we map 4.x to 2.6.60+x, so 4.0 would be 2.6.60.
+  */
++#ifdef CONFIG_ANDROID_BPF_KVER_SPOOF
++#include <linux/moduleparam.h>
++
++/*
++ * 0 = disabled (report real 4.19.325 release)
++ * 1 = selective (report 5.10.239-perf to Android BPF/network processes)
++ * 2 = global (report 5.10.239-perf to all processes)
++ */
++static int kver_spoof_mode = 1;
++core_param(kver_spoof_mode, kver_spoof_mode, int, 0644);
++
++static char kver_spoof_release[65] = "5.10.239-perf";
++module_param_string(kver_spoof_release, kver_spoof_release,
++		    sizeof(kver_spoof_release), 0644);
++
++static bool should_spoof_kver_for_comm(const char *comm)
++{
++	if (strstr(comm, "bpfload"))
++		return true;
++	if (!strcmp(comm, "netd") || !strcmp(comm, "system_server") ||
++	    !strcmp(comm, "clatd") || !strcmp(comm, "network_stack"))
++		return true;
++	if (strstr(comm, "tworkstack") || strstr(comm, "tethering"))
++		return true;
++	return false;
++}
++
++static bool should_spoof_kver(void)
++{
++	char leader_comm[TASK_COMM_LEN];
++
++	if (kver_spoof_mode == 0)
++		return false;
++	if (kver_spoof_mode >= 2)
++		return true;
++
++	if (should_spoof_kver_for_comm(current->comm))
++		return true;
++
++	if (current->group_leader && current->group_leader != current) {
++		get_task_comm(leader_comm, current->group_leader);
++		if (should_spoof_kver_for_comm(leader_comm))
++			return true;
++	}
++	return false;
++}
++#endif
++
+ static int override_release(char __user *release, size_t len)
+ {
+ 	int ret = 0;
+ 
++#ifdef CONFIG_ANDROID_BPF_KVER_SPOOF
++	if (!(current->personality & UNAME26) && should_spoof_kver()) {
++		char buf[65] = { 0 };
++		size_t copy = clamp_t(size_t, len, 1, sizeof(buf));
++
++		copy = scnprintf(buf, copy, "%s", kver_spoof_release);
++		return copy_to_user(release, buf, copy + 1);
++	}
++#endif
++
+ 	if (current->personality & UNAME26) {
+ 		const char *rest = UTS_RELEASE;
+ 		char buf[65] = { 0 };
+-- 
+2.47.3
+

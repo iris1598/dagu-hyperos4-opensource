@@ -1,0 +1,103 @@
+{
+  "device_size": 9126805504,
+  "alignment": 1048576,
+  "logical_block_size": 4096,
+  "metadata_max_size": 65536,
+  "slot_count": 3,
+  "groups": [
+    {
+      "name": "default",
+      "maximum_size": 0,
+      "slot_suffixed": false
+    },
+    {
+      "name": "qti_dynamic_partitions_a",
+      "maximum_size": 9122611200,
+      "slot_suffixed": false
+    },
+    {
+      "name": "qti_dynamic_partitions_b",
+      "maximum_size": 9122611200,
+      "slot_suffixed": false
+    }
+  ],
+  "partitions": [
+    {
+      "name": "odm_a",
+      "group": "qti_dynamic_partitions_a",
+      "readonly": true
+    },
+    {
+      "name": "odm_b",
+      "group": "qti_dynamic_partitions_b",
+      "readonly": true,
+      "empty": true
+    },
+    {
+      "name": "product_a",
+      "group": "qti_dynamic_partitions_a",
+      "readonly": true
+    },
+    {
+      "name": "product_b",
+      "group": "qti_dynamic_partitions_b",
+      "readonly": true,
+      "empty": true
+    },
+    {
+      "name": "system_a",
+      "group": "qti_dynamic_partitions_a",
+      "readonly": true
+    },
+    {
+      "name": "system_b",
+      "group": "qti_dynamic_partitions_b",
+      "readonly": true,
+      "empty": true
+    },
+    {
+      "name": "system_ext_a",
+      "group": "qti_dynamic_partitions_a",
+      "readonly": true
+    },
+    {
+      "name": "system_ext_b",
+      "group": "qti_dynamic_partitions_b",
+      "readonly": true,
+      "empty": true
+    },
+    {
+      "name": "vendor_a",
+      "group": "qti_dynamic_partitions_a",
+      "readonly": true
+    },
+    {
+      "name": "vendor_b",
+      "group": "qti_dynamic_partitions_b",
+      "readonly": true,
+      "empty": true
+    },
+    {
+      "name": "mi_ext_a",
+      "group": "qti_dynamic_partitions_a",
+      "readonly": true
+    },
+    {
+      "name": "mi_ext_b",
+      "group": "qti_dynamic_partitions_b",
+      "readonly": true,
+      "empty": true
+    },
+    {
+      "name": "mi_product_a",
+      "group": "qti_dynamic_partitions_a",
+      "readonly": true
+    },
+    {
+      "name": "mi_product_b",
+      "group": "qti_dynamic_partitions_b",
+      "readonly": true,
+      "empty": true
+    }
+  ]
+}

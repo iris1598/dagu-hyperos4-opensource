@@ -1,0 +1,29 @@
+--- a/system_build.prop
++++ b/system_build.prop
+@@ -184,7 +184,7 @@
+ #Partition source order for Product/Build properties pickup.
+ ro.product.property_source_order=odm,vendor,product,system_ext,system
+ #Property to enable Codec2 for audio and OMX for Video
+-debug.stagefright.ccodec=1
++debug.stagefright.ccodec=4
+ #Property to set native recorder's maximum base layer fps
+ ro.media.recorder-max-base-layer-fps=60
+ #Battery Property
+@@ -204,7 +204,7 @@
+ vendor.camera.aux.packagelist=com.xiaomi.runin,com.xiaomi.cameratest,com.xiaomi.factory.mmi,org.codeaurora.snapcam
+ vendor.camera.aux.packagelistext=com.xiaomi.factory.CameraTestItem,com.firefightcam1,com.phonetest.hwtts
+ #Camera MIVI enable default
+-vendor.camera.support.mivi=true
++# [dagu-reverted] vendor.camera.support.mivi=true
+ hypercamera.disable_app_default_config=true
+ #button jack mode & switch
+ persist.audio.button_jack.profile=volume
+@@ -315,7 +315,7 @@
+ ro.miui.support_submix_multichannel=true
+ ro.miui.support_audiorecord_compress=true
+ ro.vendor.audio.notification.single=true
+-ro.miui.audio.policy.engine.odm=true
++ro.miui.audio.policy.engine.odm=false
+ apexd.config.compressed_apex=true
+ ####################################
+ # from variable PRODUCT_SYSTEM_DEFAULT_PROPERTIES
