@@ -1,0 +1,21 @@
+--- a/product/etc/miuibooster/miuibooster_config.json
++++ b/product/etc/miuibooster/miuibooster_config.json
+@@ -1,13 +1,13 @@
+ {
+     "localAuthPkg": ["com.miui.home","com.android.systemui","systemCall"],
+     "cpufreq": {
+-        "little_core_value": [4095, 1670, 1228],
+-        "big_core_value": [4095, 2342, 1766],
+-        "prime_core_value": [4095, 2592, 1996]
++        "little_core_value": [4095, 1612, 1248],
++        "big_core_value": [4095, 2054, 1574],
++        "prime_core_value": [4095, 2553, 1977]
+     },
+     "gpufreq": [0, 1, 3],
+     "ddrfreq": {
+-        "values": [4224000, 3686000, 3187000],
+-        "is_LLCC_DDR_BW_V2": true
++        "values": [10437, 7980, 5931],
++        "is_LLCC_DDR_BW_V2": false
+     }
+ }

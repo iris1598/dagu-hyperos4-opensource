@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<cust_features>
+    <cust_feature>
+        <bool name="support_quick_app_panel">true</bool>
+        <bool name="video_config_bindcore_disable">true</bool>
+        <bool name="mishare_support_taptop">false</bool>
+        <bool name="support_tp_mqs_cn_report">true</bool>
+        <bool name="persist.vendor.bluetooth.first.connection.optimization.support">true</bool>
+        <bool name="thermal_processor_effect_switch_enabled">true</bool>
+        <bool name="thermal_processor_d_switch_enabled">true</bool>
+        <bool name="thermal_scenario_effect_delay_enabled">true</bool>
+        <bool name="thermal_iec_enabled">false</bool>
+        <string name="config_pencil_engine_param">1600,2560,12.4</string>
+        <bool name="support_pencil_engine">true</bool>
+        <bool name="support_bt_dbam">true</bool>
+        <bool name="not_support_modem_for_dbam">true</bool>
+        <bool name="aptx_lossless_disabled">true</bool>
+        <bool name="persist.sys.support.sar.device">false</bool>
+        <bool name="disable_more_settings">true</bool>
+        <bool name="support_audio_share_ui">false</bool>
+        <bool name="support_lea_notification">false</bool>
+        <bool name="support_sepc_hid">true</bool>
+        <bool name="not_ignore_P81C_connect_request">false</bool>
+        <bool name="u_show_auracast_profile_phone_list">false</bool>
+        <bool name="support_le_audio">false</bool>
+        <bool name="persist.vendor.bluetooth.mipp.pen.supported">true</bool>
+        <bool name="persist.vendor.bluetooth.p81c.mipp.pen.supported">false</bool>
+        <bool name="persist.vendor.bluetooth.mipp.supported">true</bool>
+        <bool name="persist.vendor.bluetooth.lhdc_v5.supported">false</bool>
+        <bool name="persist.vendor.bluetooth.lhdc_v4.supported">true</bool>
+        <bool name="powerkeeper_SocOptimization1">false</bool>
+        <bool name="persist.vendor.bluetooth.bqr.supported">true</bool>
+        <bool name="support_full_size_keyboard">false</bool>
+        <bool name="touchpad_tap_default_off">false</bool>
+        <bool name="support_keyboard_mute_light">false</bool>
+        <bool name="reset_associated_mlo_info_disabled">true</bool>
+        <bool name="wifi_tvendor_disable_mlo">true</bool>
+        <bool name="config_supported_aon_devices">false</bool>
+        <bool name="ro.system_ext.game.support">true</bool>
+        <bool name="wifi_tvendor_disable_mlo1">true</bool>
+        <bool name="not_support_pad_lid_mode">true</bool>
+        <bool name="support_cellbroadcast_cn">true</bool>
+        <string-array name="miui_mtk_perf_boost_config">
+            <item>0x00400000</item>
+            <item>1000000</item>
+            <item>0x00400100</item>
+            <item>1000000</item>
+            <item>0x00c00000</item>
+            <item>39</item>
+        </string-array>
+        <bool name="input_scroller_optimization_normal_support">true</bool>
+    </cust_feature>
+</cust_features>

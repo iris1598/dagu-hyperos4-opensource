@@ -1,5 +1,14 @@
 --- a/mi_ext_build.prop
 +++ b/mi_ext_build.prop
+@@ -1,7 +1,7 @@
+ persist.sys.stability.smartfocusio.v1=on
+ persist.sys.stability.smartfocusio.v3=on
+ ro.mi.xms.version.incremental=D02
+-persist.sys.scout_binder_gki=true
++persist.sys.scout_binder_gki=false
+ persist.sys.power_onetrack_manager=true
+ ro.radio.noril=true
+ persist.sys.smartpower.intercept.enable=true
 @@ -13,7 +13,7 @@
  ro.com.google.clientidbase.ms=android-xiaomi
  persist.sys.smartpower.limit.normal.max.refresh.rate.enable=true

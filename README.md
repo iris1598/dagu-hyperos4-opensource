@@ -14,7 +14,7 @@
 | **移植底包 / 源包** | Base: `dagu` `OS2.0.10.0.ULZCNXM` (VNDK 30 / FCM 5) · Port: `sheng` `OS4.0.4.0.XNXCNXM` (Android 17 / SDK 37) |
 | **29 个纯 C Bionic AIDL 桥接** | 在 `vendor`（VNDK 30）上以纯 C + `libbinder_ndk.so` + `libhidlbase.so` 零 glibc 依赖实现 29 个 AIDL HAL 桥接/原生服务（涵盖 Thermal V3、Power、Health、Boot、Memtrack、Dumpstate、DisplayFeature、DisplayConfig、MiHwcExtension、Dolby DMS、MiCharge、TouchFeature、KeyboardNanoApp、Perf2、UniPerf、MiSys、MiDevAuth、MtdService、TidaService、Mlipay、Mfidoca、Soter、SLA、QccVndHal、ServiceTracker、SensorsCalibrate、CitSensor、Blackbox、QtiAlarm），已通过全量反编译 ABI 审计 |
 | **Linux 4.19.325 A17 内核** | 基于 `LineageOS/android_kernel_xiaomi_sm8250` (`lineage-24.0`, `e581642becc4`) 定制 14 个提交：Android 17 BPF/netd/uprobestats/miuitcptracker 版本伪装、HyperOS 4 MILLET (netlink 29+31) / `kshrink_slabd` / `ntsync` / `MI_RECLAIM` / `SF_BINDER` 回溯、二代灵感触控笔驱动修复、小米显示/背光 sysfs 节点恢复、`qca6390` 配置路径兼容、移除非 `dagu` 手机外设（对齐原厂）；另提供 **KernelSU-Next** 非 KPROBES 手动 Hook 补丁 |
-| **已验证主力功能** | SELinux `Enforcing`、人脸解锁、二代灵感触控笔、磁吸键盘在线验签、67W USB-PD 快充与拔电秒断充、硬件 HDR10 + Dolby Vision 播放、原生 Android 17 `ThermalHAL V3`、修补版 `MiuiCamera`、11-bit `2047` 亮度曲线、双 Wi-Fi 加速、通讯共享、完整 MSLG PC 级应用引擎（WPS PC / CAJViewer PC / 中望 CAD PC） |
+| **已验证主力功能** | SELinux `Enforcing`、人脸解锁、二代灵感触控笔（已对齐 `1600,2560,12.4` 分辨率参数）、磁吸键盘在线验签（已关闭 `support_keyboard_mute_light` 修复倾角误亮大写锁灯）、67W USB-PD 快充与拔电秒断充、硬件 HDR10 + Dolby Vision 播放、原生 Android 17 `ThermalHAL V3`、SM8250 专属 `MiuiBooster` 频点/DDR 表、修补版 `MiuiCamera`、11-bit `2047` 亮度曲线、双 Wi-Fi 加速、通讯共享、完整 MSLG PC 级应用引擎（WPS PC / CAJViewer PC / 中望 CAD PC） |
 
 ---
 
@@ -39,7 +39,10 @@
 │   ├── configs/                  #   标准版与 KernelSU-Next 版完整 .config
 │   └── README.md
 ├── device_configs/               # 机型配置、Overlay XML、SELinux/VINTF/Prop 差异、相机补丁
-│   ├── device_features/          #   dagu.xml
+│   ├── device_features/          #   product/etc/device_features/dagu.xml
+│   ├── cust_features/            #   mi_ext/product/etc/cust_features/device_features.xml 及 diff（键盘/手写笔/蓝牙/AON/SAR 对齐）
+│   ├── miuibooster/              #   product/etc/miuibooster/miuibooster_config.json 及 diff（SM8250 CPU/GPU/DDR 频点表）
+│   ├── taiyi/                    #   mi_ext/product/ai/taiyi/config/ 禁用 SM8550 Hexagon v73 QNN 补丁
 │   ├── displayconfig/            #   display_id_4630946924038420097.xml 等
 │   ├── overlays/                 #   AospFrameworkResOverlay / MiuiFrameworkResOverlay / MiuiPowerInsightOverlay XML
 │   ├── selinux/                  #   vendor_sepolicy / file_contexts / service_contexts / product_sepolicy diffs
