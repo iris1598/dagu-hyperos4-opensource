@@ -1,0 +1,35 @@
+From 77b7f04bdd915631ac7896a46d3af4fccdbcda7f Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 17:17:38 +0800
+Subject: [PATCH 42/43] mm/swap: Default vm.page-cluster to 0 when CONFIG_ZRAM
+ is enabled
+
+---
+ mm/swap.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/mm/swap.c b/mm/swap.c
+index d5415f34d..683815977 100644
+--- a/mm/swap.c
++++ b/mm/swap.c
+@@ -1066,6 +1066,11 @@ void __init swap_setup(void)
+ {
+ 	unsigned long megs = totalram_pages >> (20 - PAGE_SHIFT);
+ 
++#ifdef CONFIG_ZRAM
++	/* RAM-backed ZRAM has zero seek penalty; avoid 8-page swapin readahead */
++	page_cluster = 0;
++	(void)megs;
++#else
+ 	/* Use a smaller cluster for small-memory machines */
+ 	if (megs < 16)
+ 		page_cluster = 2;
+@@ -1075,4 +1080,5 @@ void __init swap_setup(void)
+ 	 * Right now other parts of the system means that we
+ 	 * _really_ don't want to cluster much more
+ 	 */
++#endif
+ }
+-- 
+2.47.3
+

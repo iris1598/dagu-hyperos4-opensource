@@ -1,0 +1,28 @@
+From bf2585045e444a5c09d80a36039a987b2dc57255 Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 17:17:38 +0800
+Subject: [PATCH 40/43] dagu: Enable RCU_BOOST (500ms), disable SCHED_AUTOGROUP
+ and AUDITSYSCALL
+
+---
+ arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 856d27297..db27322c6 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -161,3 +161,10 @@ CONFIG_BINDER_OPT=y
+ 
+ # Task V2.5: Speculative Page Fault (backported from stock dagu-s-oss, adapted to mmap_lock)
+ CONFIG_SPECULATIVE_PAGE_FAULT=y
++
++# Task V3.1: Align RCU_BOOST (500ms) & SCHED_AUTOGROUP=n with stock sheng OS4,
++# and disable AUDITSYSCALL (keep CONFIG_AUDIT=y for SELinux AVC)
++CONFIG_RCU_BOOST=y
++CONFIG_RCU_BOOST_DELAY=500
++# CONFIG_SCHED_AUTOGROUP is not set
++# CONFIG_AUDITSYSCALL is not set
+-- 
+2.47.3
+

@@ -1,0 +1,59 @@
+From 3f63350ce7160a7cb8bb5f215906a5d1bf686cd6 Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 17:17:38 +0800
+Subject: [PATCH 43/43] zram: Pre-register zstd secondary compressor and free
+ comp_algs on remove
+
+---
+ drivers/block/zram/zram_drv.c | 22 ++++++++++++++++++++--
+ 1 file changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/block/zram/zram_drv.c b/drivers/block/zram/zram_drv.c
+index b65504d5d..dde21c26f 100644
+--- a/drivers/block/zram/zram_drv.c
++++ b/drivers/block/zram/zram_drv.c
+@@ -2497,14 +2497,22 @@ static int zram_add(void)
+ 	zram->disk->queue->backing_dev_info->capabilities |=
+ 			(BDI_CAP_STABLE_WRITES | BDI_CAP_SYNCHRONOUS_IO);
+ 	disk_to_dev(zram->disk)->groups = zram_disk_attr_groups;
+-	add_disk(zram->disk);
+-
+ 	strlcpy(zram->compressor, default_compressor, sizeof(zram->compressor));
++#if defined(CONFIG_ZRAM_MULTI_COMP) && IS_ENABLED(CONFIG_CRYPTO_ZSTD)
++	zram->comp_algs[ZRAM_SECONDARY_COMP] = kstrdup("zstd", GFP_KERNEL);
++	if (!zram->comp_algs[ZRAM_SECONDARY_COMP]) {
++		ret = -ENOMEM;
++		goto out_free_disk;
++	}
++#endif
++	add_disk(zram->disk);
+ 
+ 	zram_debugfs_register(zram);
+ 	pr_info("Added device: %s\n", zram->disk->disk_name);
+ 	return device_id;
+ 
++out_free_disk:
++	put_disk(zram->disk);
+ out_free_queue:
+ 	blk_cleanup_queue(queue);
+ out_free_idr:
+@@ -2543,6 +2551,16 @@ static int zram_remove(struct zram *zram)
+ 	del_gendisk(zram->disk);
+ 	blk_cleanup_queue(zram->disk->queue);
+ 	put_disk(zram->disk);
++#ifdef CONFIG_ZRAM_MULTI_COMP
++	{
++		u32 prio;
++
++		for (prio = ZRAM_SECONDARY_COMP; prio < ZRAM_MAX_COMPS; prio++) {
++			kfree(zram->comp_algs[prio]);
++			zram->comp_algs[prio] = NULL;
++		}
++	}
++#endif
+ 	kfree(zram);
+ 	return 0;
+ }
+-- 
+2.47.3
+

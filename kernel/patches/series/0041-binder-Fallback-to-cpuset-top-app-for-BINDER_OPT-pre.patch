@@ -1,0 +1,74 @@
+From 58f65066e73a1cd5c1b5ee58c5823385b28ce91e Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 17:17:38 +0800
+Subject: [PATCH 41/43] binder: Fallback to cpuset/top-app for BINDER_OPT
+ prefer_idle when stune is absent
+
+---
+ drivers/android/binder.c | 34 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index eaddfb8bb..cd1ef8939 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -72,6 +72,10 @@
+ #include <linux/security.h>
+ #include <linux/spinlock.h>
+ #include <linux/ratelimit.h>
++#ifdef CONFIG_BINDER_OPT
++#include <linux/cgroup.h>
++#include <linux/kernfs.h>
++#endif
+ 
+ #include <uapi/linux/android/binder.h>
+ #include <uapi/linux/android/binderfs.h>
+@@ -1272,16 +1276,44 @@ static void binder_set_priority(struct task_struct *task,
+ }
+ 
+ #ifdef CONFIG_BINDER_OPT
++#ifdef CONFIG_CPUSETS
++static bool binder_task_in_top_app(struct task_struct *tsk)
++{
++	struct cgroup_subsys_state *css;
++	struct kernfs_node *kn;
++	bool is_top_app = false;
++
++	rcu_read_lock();
++	css = task_css(tsk, cpuset_cgrp_id);
++	if (css && css->cgroup) {
++		kn = css->cgroup->kn;
++		if (kn && kn->name && !strcmp(kn->name, "top-app"))
++			is_top_app = true;
++	}
++	rcu_read_unlock();
++	return is_top_app;
++}
++#else
++static inline bool binder_task_in_top_app(struct task_struct *tsk)
++{
++	return false;
++}
++#endif
++
+ static inline void binder_opt_inherit_schedtune(struct task_struct *to,
+ 						struct binder_transaction *t)
+ {
+ 	struct task_struct *from;
++	int prefer_idle;
+ 
+ 	if (!to || !t || !t->from || !t->from->task || (t->flags & TF_ONE_WAY))
+ 		return;
+ 	from = t->from->task;
+ 	to->binder_inherit_boost = schedtune_task_boost(from);
+-	to->binder_inherit_prefer_idle = !!schedtune_prefer_idle(from);
++	prefer_idle = schedtune_prefer_idle(from);
++	if (!prefer_idle && binder_task_in_top_app(from))
++		prefer_idle = 1;
++	to->binder_inherit_prefer_idle = !!prefer_idle;
+ }
+ 
+ static inline void binder_opt_restore_schedtune(struct task_struct *task)
+-- 
+2.47.3
+

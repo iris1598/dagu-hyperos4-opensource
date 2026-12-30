@@ -1,0 +1,174 @@
+From 3ff78eab10bb8480c43123d47b1c02eb1b5f097f Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 11:41:03 +0800
+Subject: [PATCH 22/43] mm/oom_kill: Backport process_mrelease syscall (448)
+
+---
+ arch/arm64/include/asm/unistd.h   |  2 +-
+ arch/arm64/include/asm/unistd32.h |  2 +
+ include/linux/syscalls.h          |  1 +
+ include/uapi/asm-generic/unistd.h |  4 +-
+ kernel/sys_ni.c                   |  1 +
+ mm/oom_kill.c                     | 72 +++++++++++++++++++++++++++++++
+ 6 files changed, 80 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/include/asm/unistd.h b/arch/arm64/include/asm/unistd.h
+index 9f037f0d1..26c8ae916 100644
+--- a/arch/arm64/include/asm/unistd.h
++++ b/arch/arm64/include/asm/unistd.h
+@@ -49,7 +49,7 @@
+ #define __ARM_NR_compat_set_tls		(__ARM_NR_COMPAT_BASE + 5)
+ #define __ARM_NR_COMPAT_END		(__ARM_NR_COMPAT_BASE + 0x800)
+ 
+-#define __NR_compat_syscalls		442
++#define __NR_compat_syscalls		449
+ #endif
+ 
+ #define __ARCH_WANT_SYS_CLONE
+diff --git a/arch/arm64/include/asm/unistd32.h b/arch/arm64/include/asm/unistd32.h
+index 1de0ef8c4..d6f9e72b3 100644
+--- a/arch/arm64/include/asm/unistd32.h
++++ b/arch/arm64/include/asm/unistd32.h
+@@ -835,6 +835,8 @@ __SYSCALL(__NR_faccessat2, sys_faccessat2)
+ __SYSCALL(__NR_process_madvise, compat_sys_process_madvise)
+ #define __NR_epoll_pwait2 441
+ __SYSCALL(__NR_epoll_pwait2, compat_sys_epoll_pwait2)
++#define __NR_process_mrelease 448
++__SYSCALL(__NR_process_mrelease, sys_process_mrelease)
+ 
+ /*
+  * Please add new compat syscalls above this comment and update
+diff --git a/include/linux/syscalls.h b/include/linux/syscalls.h
+index ba2840203..17b1c2e03 100644
+--- a/include/linux/syscalls.h
++++ b/include/linux/syscalls.h
+@@ -811,6 +811,7 @@ asmlinkage long sys_munlockall(void);
+ asmlinkage long sys_mincore(unsigned long start, size_t len,
+ 				unsigned char __user * vec);
+ asmlinkage long sys_madvise(unsigned long start, size_t len, int behavior);
++asmlinkage long sys_process_mrelease(int pidfd, unsigned int flags);
+ asmlinkage long sys_process_madvise(int pidfd, const struct iovec __user *vec, size_t vlen, int behavior, unsigned int flags);
+ asmlinkage long sys_remap_file_pages(unsigned long start, unsigned long size,
+ 			unsigned long prot, unsigned long pgoff,
+diff --git a/include/uapi/asm-generic/unistd.h b/include/uapi/asm-generic/unistd.h
+index dc913a6c3..b16104656 100644
+--- a/include/uapi/asm-generic/unistd.h
++++ b/include/uapi/asm-generic/unistd.h
+@@ -752,9 +752,11 @@ __SYSCALL(__NR_faccessat2, sys_faccessat2)
+ __SC_COMP(__NR_process_madvise, sys_process_madvise, compat_sys_process_madvise)
+ #define __NR_epoll_pwait2 441
+ __SC_COMP(__NR_epoll_pwait2, sys_epoll_pwait2, compat_sys_epoll_pwait2)
++#define __NR_process_mrelease 448
++__SYSCALL(__NR_process_mrelease, sys_process_mrelease)
+ 
+ #undef __NR_syscalls
+-#define __NR_syscalls 442
++#define __NR_syscalls 449
+ 
+ /*
+  * 32 bit systems traditionally used different
+diff --git a/kernel/sys_ni.c b/kernel/sys_ni.c
+index bf4b02ed4..9c6a05220 100644
+--- a/kernel/sys_ni.c
++++ b/kernel/sys_ni.c
+@@ -438,6 +438,7 @@ COND_SYSCALL(setuid16);
+ 
+ /* restartable sequence */
+ COND_SYSCALL(rseq);
++COND_SYSCALL(process_mrelease);
+ COND_SYSCALL(pidfd_getfd);
+ COND_SYSCALL(faccessat2);
+ COND_SYSCALL(process_madvise);
+diff --git a/mm/oom_kill.c b/mm/oom_kill.c
+index 480608636..0d57a45bf 100644
+--- a/mm/oom_kill.c
++++ b/mm/oom_kill.c
+@@ -23,6 +23,8 @@
+ #include <linux/gfp.h>
+ #include <linux/sched.h>
+ #include <linux/sched/mm.h>
++#include <linux/syscalls.h>
++#include <linux/pid.h>
+ #include <linux/sched/coredump.h>
+ #include <linux/sched/task.h>
+ #include <linux/swap.h>
+@@ -1410,6 +1412,76 @@ void add_to_oom_reaper(struct task_struct *p)
+ 	put_task_struct(p);
+ }
+ 
++SYSCALL_DEFINE2(process_mrelease, int, pidfd, unsigned int, flags)
++{
++#ifdef CONFIG_MMU
++	struct mm_struct *mm = NULL;
++	struct task_struct *task;
++	struct task_struct *p;
++	unsigned int f_flags;
++	bool reap = false;
++	struct pid *pid;
++	long ret = 0;
++
++	if (flags)
++		return -EINVAL;
++
++	pid = pidfd_get_pid(pidfd, &f_flags);
++	if (IS_ERR(pid))
++		return PTR_ERR(pid);
++
++	task = get_pid_task(pid, PIDTYPE_TGID);
++	if (!task) {
++		ret = -ESRCH;
++		goto put_pid;
++	}
++
++	/*
++	 * Make sure to choose a thread which still has a reference to mm
++	 * during the group exit
++	 */
++	p = find_lock_task_mm(task);
++	if (!p) {
++		ret = -ESRCH;
++		goto put_task;
++	}
++
++	if (mmget_not_zero(p->mm)) {
++		mm = p->mm;
++		if (task_will_free_mem(p))
++			reap = true;
++		else {
++			/* Error only if the work has not been done already */
++			if (!test_bit(MMF_OOM_SKIP, &mm->flags))
++				ret = -EINVAL;
++		}
++	}
++	task_unlock(p);
++
++	if (!reap)
++		goto drop_mm;
++
++	if (mmap_read_lock_killable(mm)) {
++		ret = -EINTR;
++		goto drop_mm;
++	}
++	if (!__oom_reap_task_mm(mm))
++		ret = -EAGAIN;
++	mmap_read_unlock(mm);
++
++drop_mm:
++	if (mm)
++		mmput(mm);
++put_task:
++	put_task_struct(task);
++put_pid:
++	put_pid(pid);
++	return ret;
++#else
++	return -ENOSYS;
++#endif /* CONFIG_MMU */
++}
++
+ /*
+  * Should be called prior to sending sigkill. To guarantee that the
+  * process to-be-killed is still untouched.
+-- 
+2.47.3
+

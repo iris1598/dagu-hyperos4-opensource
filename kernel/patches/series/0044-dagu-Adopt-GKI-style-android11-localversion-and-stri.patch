@@ -1,0 +1,60 @@
+From 09ca4120b02adf2c43ab4e190d269af60c849840 Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 19:19:17 +0800
+Subject: [PATCH] dagu: Adopt GKI-style android11 localversion and strip
+ lab-test/debug drivers
+
+- Remove upstream localversion-cip (-cip137) and localversion-st (-st21) and
+  set CONFIG_LOCALVERSION="-android11-8-gdagu599e21bd5-ab20261230-4k" (49 B total)
+- Disable 5 safe non-QCOM debug/lab-test options aligned with sheng OS4:
+  SCSI_LOGGING, VIDEO_ADV_DEBUG, VSERVICES_LOCK_DEBUG,
+  USB_EHSET_TEST_FIXTURE, USB_LINK_LAYER_TEST
+- Keep QCOM IPC_LOGGING & SPMI_MSM_PMIC_ARB_DEBUG enabled (required by SM8250 4.19 BSP)
+---
+ .../configs/vendor/xiaomi/dagu-a17-hyperos.config      | 10 +++++++++-
+ localversion-cip                                       |  1 -
+ localversion-st                                        |  1 -
+ 3 files changed, 9 insertions(+), 3 deletions(-)
+ delete mode 100644 localversion-cip
+ delete mode 100644 localversion-st
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index db27322c6..0d4897cc8 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -1,5 +1,5 @@
+ # Identity
+-CONFIG_LOCALVERSION="-perf-dagu-a17"
++CONFIG_LOCALVERSION="-android11-8-gdagu599e21bd5-ab20261230-4k"
+ CONFIG_LOCALVERSION_AUTO=n
+ 
+ # Android 17 official ROM BPF uname compatibility (5.10.239-perf for BPF loaders)
+@@ -168,3 +168,11 @@ CONFIG_RCU_BOOST=y
+ CONFIG_RCU_BOOST_DELAY=500
+ # CONFIG_SCHED_AUTOGROUP is not set
+ # CONFIG_AUDITSYSCALL is not set
++
++# Pure production cleanup (aligned with stock sheng OS4): strip non-QCOM debug/lab-test drivers
++# (Keep QCOM IPC_LOGGING & SPMI_MSM_PMIC_ARB_DEBUG enabled for SM8250 4.19 BSP boot stability)
++# CONFIG_SCSI_LOGGING is not set
++# CONFIG_VIDEO_ADV_DEBUG is not set
++# CONFIG_VSERVICES_LOCK_DEBUG is not set
++# CONFIG_USB_EHSET_TEST_FIXTURE is not set
++# CONFIG_USB_LINK_LAYER_TEST is not set
+diff --git a/localversion-cip b/localversion-cip
+deleted file mode 100644
+index c62c89922..000000000
+--- a/localversion-cip
++++ /dev/null
+@@ -1 +0,0 @@
+--cip137
+diff --git a/localversion-st b/localversion-st
+deleted file mode 100644
+index fcfd3d9e4..000000000
+--- a/localversion-st
++++ /dev/null
+@@ -1 +0,0 @@
+--st21
+-- 
+2.47.3
+

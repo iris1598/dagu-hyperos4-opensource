@@ -1,0 +1,337 @@
+From 1b290f85105cdf4c0b15cb374b366045c3477ca9 Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 11:56:42 +0800
+Subject: [PATCH 24/43] futex: Backport futex_waitv syscall (449) from Linux
+ 5.16
+
+---
+ arch/arm64/include/asm/unistd.h   |   2 +-
+ arch/arm64/include/asm/unistd32.h |   2 +
+ include/linux/syscalls.h          |   2 +
+ include/uapi/asm-generic/unistd.h |   4 +-
+ include/uapi/linux/futex.h        |  25 ++++
+ kernel/futex.c                    | 203 ++++++++++++++++++++++++++++++
+ kernel/sys_ni.c                   |   1 +
+ 7 files changed, 237 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/include/asm/unistd.h b/arch/arm64/include/asm/unistd.h
+index 26c8ae916..672a0db48 100644
+--- a/arch/arm64/include/asm/unistd.h
++++ b/arch/arm64/include/asm/unistd.h
+@@ -49,7 +49,7 @@
+ #define __ARM_NR_compat_set_tls		(__ARM_NR_COMPAT_BASE + 5)
+ #define __ARM_NR_COMPAT_END		(__ARM_NR_COMPAT_BASE + 0x800)
+ 
+-#define __NR_compat_syscalls		449
++#define __NR_compat_syscalls		450
+ #endif
+ 
+ #define __ARCH_WANT_SYS_CLONE
+diff --git a/arch/arm64/include/asm/unistd32.h b/arch/arm64/include/asm/unistd32.h
+index d6f9e72b3..a8bbc8f47 100644
+--- a/arch/arm64/include/asm/unistd32.h
++++ b/arch/arm64/include/asm/unistd32.h
+@@ -837,6 +837,8 @@ __SYSCALL(__NR_process_madvise, compat_sys_process_madvise)
+ __SYSCALL(__NR_epoll_pwait2, compat_sys_epoll_pwait2)
+ #define __NR_process_mrelease 448
+ __SYSCALL(__NR_process_mrelease, sys_process_mrelease)
++#define __NR_futex_waitv 449
++__SYSCALL(__NR_futex_waitv, sys_futex_waitv)
+ 
+ /*
+  * Please add new compat syscalls above this comment and update
+diff --git a/include/linux/syscalls.h b/include/linux/syscalls.h
+index 17b1c2e03..b34de6117 100644
+--- a/include/linux/syscalls.h
++++ b/include/linux/syscalls.h
+@@ -812,6 +812,8 @@ asmlinkage long sys_mincore(unsigned long start, size_t len,
+ 				unsigned char __user * vec);
+ asmlinkage long sys_madvise(unsigned long start, size_t len, int behavior);
+ asmlinkage long sys_process_mrelease(int pidfd, unsigned int flags);
++struct futex_waitv;
++asmlinkage long sys_futex_waitv(struct futex_waitv __user *waiters, unsigned int nr_futexes, unsigned int flags, struct __kernel_timespec __user *timeout, clockid_t clockid);
+ asmlinkage long sys_process_madvise(int pidfd, const struct iovec __user *vec, size_t vlen, int behavior, unsigned int flags);
+ asmlinkage long sys_remap_file_pages(unsigned long start, unsigned long size,
+ 			unsigned long prot, unsigned long pgoff,
+diff --git a/include/uapi/asm-generic/unistd.h b/include/uapi/asm-generic/unistd.h
+index b16104656..bbadefb03 100644
+--- a/include/uapi/asm-generic/unistd.h
++++ b/include/uapi/asm-generic/unistd.h
+@@ -754,9 +754,11 @@ __SC_COMP(__NR_process_madvise, sys_process_madvise, compat_sys_process_madvise)
+ __SC_COMP(__NR_epoll_pwait2, sys_epoll_pwait2, compat_sys_epoll_pwait2)
+ #define __NR_process_mrelease 448
+ __SYSCALL(__NR_process_mrelease, sys_process_mrelease)
++#define __NR_futex_waitv 449
++__SYSCALL(__NR_futex_waitv, sys_futex_waitv)
+ 
+ #undef __NR_syscalls
+-#define __NR_syscalls 449
++#define __NR_syscalls 450
+ 
+ /*
+  * 32 bit systems traditionally used different
+diff --git a/include/uapi/linux/futex.h b/include/uapi/linux/futex.h
+index a89eb0acc..766abb674 100644
+--- a/include/uapi/linux/futex.h
++++ b/include/uapi/linux/futex.h
+@@ -41,6 +41,31 @@
+ #define FUTEX_CMP_REQUEUE_PI_PRIVATE	(FUTEX_CMP_REQUEUE_PI | \
+ 					 FUTEX_PRIVATE_FLAG)
+ 
++/*
++ * Flags to specify the bit length of the futex word for futex2 syscalls.
++ * Currently, only 32 is supported.
++ */
++#define FUTEX_32		2
++
++/*
++ * Max numbers of elements in a futex_waitv array
++ */
++#define FUTEX_WAITV_MAX		128
++
++/**
++ * struct futex_waitv - A waiter for vectorized wait
++ * @val:	Expected value at uadd
++ * @uaddr:	User address to wait on
++ * @flags:	Flags for this waite
++ * @__reserved:	Reserved member to preserve data alignment. Should be 0.
++ */
++struct futex_waitv {
++	__u64 val;
++	__u64 uaddr;
++	__u32 flags;
++	__u32 __reserved;
++};
++
+ /*
+  * Support for robust futexes: the kernel cleans up held futexes at
+  * thread exit time.
+diff --git a/kernel/futex.c b/kernel/futex.c
+index f42980a2e..c0630eaa2 100644
+--- a/kernel/futex.c
++++ b/kernel/futex.c
+@@ -3949,6 +3949,209 @@ long do_futex(u32 __user *uaddr, int op, u32 val, ktime_t *timeout,
+ }
+ 
+ 
++/* Mask of available flags for each futex in futex_waitv list */
++#define FUTEXV_WAITER_MASK (FUTEX_32 | FUTEX_PRIVATE_FLAG)
++
++struct futex_vector {
++	struct futex_waitv w;
++	struct futex_q q;
++};
++
++static int unqueue_multiple(struct futex_vector *v, int count)
++{
++	int ret = -1, i;
++
++	for (i = 0; i < count; i++) {
++		if (!unqueue_me(&v[i].q))
++			ret = i;
++	}
++
++	return ret;
++}
++
++static int futex_wait_multiple_setup(struct futex_vector *vs, int count,
++				     int *woken)
++{
++	struct futex_hash_bucket *hb;
++	int ret, i, j;
++	u32 uval;
++
++retry:
++	for (i = 0; i < count; i++) {
++		ret = get_futex_key(u64_to_user_ptr(vs[i].w.uaddr),
++				    !(vs[i].w.flags & FUTEX_PRIVATE_FLAG),
++				    &vs[i].q.key, VERIFY_READ);
++		if (unlikely(ret)) {
++			for (j = 0; j < i; j++)
++				put_futex_key(&vs[j].q.key);
++			return ret;
++		}
++	}
++
++	set_current_state(TASK_INTERRUPTIBLE);
++
++	for (i = 0; i < count; i++) {
++		u32 __user *uaddr = u64_to_user_ptr(vs[i].w.uaddr);
++		struct futex_q *q = &vs[i].q;
++		u32 val = (u32)vs[i].w.val;
++
++		hb = queue_lock(q);
++		ret = get_futex_value_locked(&uval, uaddr);
++
++		if (!ret && uval == val) {
++			queue_me(q, hb);
++			continue;
++		}
++
++		queue_unlock(hb);
++		__set_current_state(TASK_RUNNING);
++
++		/* unqueue_me() also calls drop_futex_key_refs() for 0..i-1 */
++		*woken = unqueue_multiple(vs, i);
++		/* Drop key refs for i..count-1 that were not queued */
++		for (j = i; j < count; j++)
++			put_futex_key(&vs[j].q.key);
++
++		if (*woken >= 0)
++			return 1;
++
++		if (ret) {
++			if (get_user(uval, uaddr))
++				return -EFAULT;
++
++			goto retry;
++		}
++
++		if (uval != val)
++			return -EWOULDBLOCK;
++	}
++
++	return 0;
++}
++
++static void futex_sleep_multiple(struct futex_vector *vs, unsigned int count,
++				 struct hrtimer_sleeper *to)
++{
++	if (to && !to->task)
++		return;
++
++	for (; count; count--, vs++) {
++		if (!READ_ONCE(vs->q.lock_ptr))
++			return;
++	}
++
++	freezable_schedule();
++}
++
++static int futex_wait_multiple(struct futex_vector *vs, unsigned int count,
++			       struct hrtimer_sleeper *to)
++{
++	int ret, hint = 0;
++
++	if (to)
++		hrtimer_start_expires(&to->timer, HRTIMER_MODE_ABS);
++
++	while (1) {
++		ret = futex_wait_multiple_setup(vs, count, &hint);
++		if (ret) {
++			if (ret > 0)
++				ret = hint;
++			return ret;
++		}
++
++		futex_sleep_multiple(vs, count, to);
++
++		__set_current_state(TASK_RUNNING);
++
++		ret = unqueue_multiple(vs, count);
++		if (ret >= 0)
++			return ret;
++
++		if (to && !to->task)
++			return -ETIMEDOUT;
++		else if (signal_pending(current))
++			return -ERESTARTSYS;
++	}
++}
++
++static int futex_parse_waitv(struct futex_vector *futexv,
++			     struct futex_waitv __user *uwaitv,
++			     unsigned int nr_futexes)
++{
++	struct futex_waitv aux;
++	unsigned int i;
++
++	for (i = 0; i < nr_futexes; i++) {
++		if (copy_from_user(&aux, &uwaitv[i], sizeof(aux)))
++			return -EFAULT;
++
++		if ((aux.flags & ~FUTEXV_WAITER_MASK) || aux.__reserved)
++			return -EINVAL;
++
++		if (!(aux.flags & FUTEX_32))
++			return -EINVAL;
++
++		futexv[i].w.flags = aux.flags;
++		futexv[i].w.val = aux.val;
++		futexv[i].w.uaddr = aux.uaddr;
++		futexv[i].q = futex_q_init;
++	}
++
++	return 0;
++}
++
++SYSCALL_DEFINE5(futex_waitv, struct futex_waitv __user *, waiters,
++		unsigned int, nr_futexes, unsigned int, flags,
++		struct __kernel_timespec __user *, timeout, clockid_t, clockid)
++{
++	struct hrtimer_sleeper to;
++	struct futex_vector *futexv;
++	struct timespec64 ts;
++	ktime_t time;
++	int ret;
++
++	if (flags)
++		return -EINVAL;
++
++	if (!nr_futexes || nr_futexes > FUTEX_WAITV_MAX || !waiters)
++		return -EINVAL;
++
++	if (timeout) {
++		if (clockid != CLOCK_REALTIME && clockid != CLOCK_MONOTONIC)
++			return -EINVAL;
++
++		if (get_timespec64(&ts, timeout))
++			return -EFAULT;
++
++		if (!timespec64_valid(&ts))
++			return -EINVAL;
++
++		time = timespec64_to_ktime(ts);
++		hrtimer_init_on_stack(&to.timer, clockid, HRTIMER_MODE_ABS);
++		hrtimer_init_sleeper(&to, current);
++		hrtimer_set_expires(&to.timer, time);
++	}
++
++	futexv = kcalloc(nr_futexes, sizeof(*futexv), GFP_KERNEL);
++	if (!futexv) {
++		ret = -ENOMEM;
++		goto out_timer;
++	}
++
++	ret = futex_parse_waitv(futexv, waiters, nr_futexes);
++	if (!ret)
++		ret = futex_wait_multiple(futexv, nr_futexes, timeout ? &to : NULL);
++
++	kfree(futexv);
++out_timer:
++	if (timeout) {
++		hrtimer_cancel(&to.timer);
++		destroy_hrtimer_on_stack(&to.timer);
++	}
++
++	return ret;
++}
++
+ SYSCALL_DEFINE6(futex, u32 __user *, uaddr, int, op, u32, val,
+ 		struct timespec __user *, utime, u32 __user *, uaddr2,
+ 		u32, val3)
+diff --git a/kernel/sys_ni.c b/kernel/sys_ni.c
+index 9c6a05220..a8067a47b 100644
+--- a/kernel/sys_ni.c
++++ b/kernel/sys_ni.c
+@@ -439,6 +439,7 @@ COND_SYSCALL(setuid16);
+ /* restartable sequence */
+ COND_SYSCALL(rseq);
+ COND_SYSCALL(process_mrelease);
++COND_SYSCALL(futex_waitv);
+ COND_SYSCALL(pidfd_getfd);
+ COND_SYSCALL(faccessat2);
+ COND_SYSCALL(process_madvise);
+-- 
+2.47.3
+

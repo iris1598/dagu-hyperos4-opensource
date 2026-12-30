@@ -1,0 +1,152 @@
+From 12f4e79659225b8b12490ffafcaec9b03f17a458 Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 15:34:11 +0800
+Subject: [PATCH 38/43] mm: Backport OS4 cma_balance (24s guard), CMA
+ readahead/swapcache offload, and process_madvise shared-page reclaim
+
+---
+ mm/madvise.c    |  3 ++-
+ mm/page_alloc.c | 34 ++++++++++++++++++++++++++++++----
+ mm/readahead.c  |  5 +++++
+ mm/swap_state.c |  8 +++++++-
+ 4 files changed, 44 insertions(+), 6 deletions(-)
+
+diff --git a/mm/madvise.c b/mm/madvise.c
+index 2ad887872..63a1b3f51 100644
+--- a/mm/madvise.c
++++ b/mm/madvise.c
+@@ -292,6 +292,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+ 	bool pageout = private->pageout;
+ 	struct mm_struct *mm = tlb->mm;
+ 	struct vm_area_struct *vma = walk->vma;
++	bool allow_shared = (current->mm != vma->vm_mm);
+ 	pte_t *orig_pte, *pte, ptent;
+ 	spinlock_t *ptl;
+ 	struct page *page = NULL;
+@@ -409,7 +410,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+ 		if (PageCompound(page))
+ 			continue;
+ 
+-		if (page_mapcount(page) != 1)
++		if (!PageLRU(page) || (!allow_shared && page_mapcount(page) != 1))
+ 			continue;
+ 
+ 		VM_BUG_ON_PAGE(PageTransCompound(page), page);
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 22748e77c..5e9f87d93 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -20,6 +20,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/pagemap.h>
+ #include <linux/jiffies.h>
++#include <linux/timekeeping.h>
+ #include <linux/bootmem.h>
+ #include <linux/memblock.h>
+ #include <linux/compiler.h>
+@@ -3222,6 +3223,31 @@ static inline void zone_statistics(struct zone *preferred_zone, struct zone *z)
+ }
+ 
+ /* Remove page from the per-cpu list, caller must protect the list */
++#ifdef CONFIG_CMA
++/*
++ * cma_balance (aligned with 1_sheng_os4 cma_balance.ko): hold off CMA
++ * allocations during the first 24 seconds of boot so early long-lived pages
++ * do not fragment CMA regions.
++ */
++static bool cma_boot_ready(void)
++{
++	static bool __read_mostly ready;
++
++	if (likely(ready))
++		return true;
++	if (ktime_get_seconds() > 24) {
++		ready = true;
++		return true;
++	}
++	return false;
++}
++#else
++static inline bool cma_boot_ready(void)
++{
++	return false;
++}
++#endif
++
+ static struct page *__rmqueue_pcplist(struct zone *zone, int migratetype,
+ 			unsigned int alloc_flags,
+ 			struct per_cpu_pages *pcp,
+@@ -3233,7 +3259,7 @@ static struct page *__rmqueue_pcplist(struct zone *zone, int migratetype,
+ 	do {
+ 		/* First try to get CMA pages */
+ 		if (migratetype == MIGRATE_MOVABLE &&
+-				gfp_flags & __GFP_CMA) {
++				(gfp_flags & __GFP_CMA) && cma_boot_ready()) {
+ 			list = get_populated_pcp_list(zone, 0, pcp,
+ 					get_cma_migrate_type(), alloc_flags);
+ 		}
+@@ -3316,7 +3342,7 @@ struct page *rmqueue(struct zone *preferred_zone,
+ 		}
+ 
+ 		if (!page && migratetype == MIGRATE_MOVABLE &&
+-				gfp_flags & __GFP_CMA)
++				(gfp_flags & __GFP_CMA) && cma_boot_ready())
+ 			page = __rmqueue_cma(zone, order);
+ 
+ 		if (!page)
+@@ -4367,7 +4393,7 @@ gfp_to_alloc_flags(gfp_t gfp_mask)
+ 
+ #ifdef CONFIG_CMA
+ 	if ((gfpflags_to_migratetype(gfp_mask) == MIGRATE_MOVABLE) &&
+-				(gfp_mask & __GFP_CMA))
++			(gfp_mask & __GFP_CMA) && cma_boot_ready())
+ 		alloc_flags |= ALLOC_CMA;
+ #endif
+ 	return alloc_flags;
+@@ -4870,7 +4896,7 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
+ 		return false;
+ 
+ 	if (IS_ENABLED(CONFIG_CMA) && ac->migratetype == MIGRATE_MOVABLE &&
+-			(gfp_mask & __GFP_CMA))
++			(gfp_mask & __GFP_CMA) && cma_boot_ready())
+ 		*alloc_flags |= ALLOC_CMA;
+ 
+ 	return true;
+diff --git a/mm/readahead.c b/mm/readahead.c
+index 7b6c52e4c..2cf978863 100644
+--- a/mm/readahead.c
++++ b/mm/readahead.c
+@@ -162,6 +162,11 @@ unsigned int __do_page_cache_readahead(struct address_space *mapping,
+ 	loff_t isize = i_size_read(inode);
+ 	gfp_t gfp_mask = readahead_gfp_mask(mapping);
+ 
++#ifdef CONFIG_CMA
++	if (gfp_mask & __GFP_MOVABLE)
++		gfp_mask |= __GFP_CMA;
++#endif
++
+ 	if (isize == 0)
+ 		goto out;
+ 
+diff --git a/mm/swap_state.c b/mm/swap_state.c
+index 9c38a6734..b94f46156 100644
+--- a/mm/swap_state.c
++++ b/mm/swap_state.c
+@@ -409,7 +409,13 @@ struct page *__read_swap_cache_async(swp_entry_t entry, gfp_t gfp_mask,
+ 		 * Get a new page to read into from swap.
+ 		 */
+ 		if (!new_page) {
+-			new_page = alloc_page_vma(gfp_mask, vma, addr);
++			gfp_t alloc_gfp = gfp_mask;
++
++#ifdef CONFIG_CMA
++			if (alloc_gfp & __GFP_MOVABLE)
++				alloc_gfp |= __GFP_CMA;
++#endif
++			new_page = alloc_page_vma(alloc_gfp, vma, addr);
+ 			if (!new_page)
+ 				break;		/* Out of memory */
+ 		}
+-- 
+2.47.3
+

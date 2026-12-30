@@ -1,0 +1,29 @@
+From feaa56730e9bdefa91989a91a8ed350b59fc4f1e Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 13:25:41 +0800
+Subject: [PATCH 30/43] dsi_panel_mi: Skip LHBM white reg read when panel lacks
+ FOD white flag
+
+---
+ techpack/display/msm/dsi/dsi_panel_mi.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/techpack/display/msm/dsi/dsi_panel_mi.c b/techpack/display/msm/dsi/dsi_panel_mi.c
+index 8af28cdbb..1135657d3 100755
+--- a/techpack/display/msm/dsi/dsi_panel_mi.c
++++ b/techpack/display/msm/dsi/dsi_panel_mi.c
+@@ -1855,6 +1855,11 @@ int mi_dsi_panel_read_lhbm_white_param(struct dsi_panel *panel)
+ 		return -EAGAIN;
+ 	}
+ 
++	if (!panel->mi_cfg.fod_lhbm_white_update_flag) {
++		pr_debug("[%s] fod_lhbm_white_update_flag is not configured\n", panel->type);
++		return 0;
++	}
++
+ 	rc = mi_dsi_panel_read_lhbm_white_reg(panel,FOD_LHBM_WHITE_1000NIT_GIROFF);
+ 	if (rc < 0) {
+ 		pr_err("[%s]failed to read FOD_LHBM_WHITE_1000NIT_GIROFF param, rc = %d\n", panel->name,rc);
+-- 
+2.47.3
+

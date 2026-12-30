@@ -1,0 +1,630 @@
+From 84ff923a5fc85fcd2016ce35a759ec9edd27be43 Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 12:01:24 +0800
+Subject: [PATCH 25/43] zram: Backport CONFIG_ZRAM_MULTI_COMP preserving
+ ZRAM_DEDUP and ZRAM_WRITEBACK
+
+---
+ .../vendor/xiaomi/dagu-a17-hyperos.config     |   3 +
+ drivers/block/zram/Kconfig                    |   9 +
+ drivers/block/zram/zram_dedup.c               |   4 +-
+ drivers/block/zram/zram_drv.c                 | 423 +++++++++++++++++-
+ drivers/block/zram/zram_drv.h                 |  17 +-
+ 5 files changed, 444 insertions(+), 12 deletions(-)
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 8d2f1b881..397639252 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -140,3 +140,6 @@ CONFIG_CPU_IDLE_GOV_TEO=y
+ 
+ # Task 1.4A: ARMv8.2 Common Not Private (CNP) shared TLB
+ CONFIG_ARM64_CNP=y
++
++# Task 3.2: ZRAM multi-algorithm secondary recompression
++CONFIG_ZRAM_MULTI_COMP=y
+diff --git a/drivers/block/zram/Kconfig b/drivers/block/zram/Kconfig
+index c8aab3115..a18feb049 100644
+--- a/drivers/block/zram/Kconfig
++++ b/drivers/block/zram/Kconfig
+@@ -44,6 +44,15 @@ config ZRAM_WRITEBACK
+ 
+ 	 See Documentation/blockdev/zram.txt for more information.
+ 
++config ZRAM_MULTI_COMP
++	bool "Enable multi-algorithm recompression support"
++	depends on ZRAM
++	default n
++	help
++	  Allow zram to use secondary compression algorithms to recompress
++	  idle or huge pages via /sys/block/zramX/recomp_algorithm and
++	  /sys/block/zramX/recompress.
++
+ config ZRAM_MEMORY_TRACKING
+ 	bool "Track zRam block status"
+ 	depends on ZRAM && DEBUG_FS
+diff --git a/drivers/block/zram/zram_dedup.c b/drivers/block/zram/zram_dedup.c
+index e441289ff..2a8d182f0 100644
+--- a/drivers/block/zram/zram_dedup.c
++++ b/drivers/block/zram/zram_dedup.c
+@@ -77,10 +77,10 @@ static bool zram_dedup_match(struct zram *zram, struct zram_entry *entry,
+ 	if (entry->len == PAGE_SIZE) {
+ 		match = !memcmp(mem, cmem, PAGE_SIZE);
+ 	} else {
+-		zstrm = zcomp_stream_get(zram->comp);
++		zstrm = zcomp_stream_get(zram->comps[ZRAM_PRIMARY_COMP]);
+ 		if (!zcomp_decompress(zstrm, cmem, entry->len, zstrm->buffer))
+ 			match = !memcmp(mem, zstrm->buffer, PAGE_SIZE);
+-		zcomp_stream_put(zram->comp);
++		zcomp_stream_put(zram->comps[ZRAM_PRIMARY_COMP]);
+ 	}
+ 	zs_unmap_object(zram->mem_pool, entry->handle);
+ 
+diff --git a/drivers/block/zram/zram_drv.c b/drivers/block/zram/zram_drv.c
+index 801bf10da..b65504d5d 100644
+--- a/drivers/block/zram/zram_drv.c
++++ b/drivers/block/zram/zram_drv.c
+@@ -111,6 +111,33 @@ static void zram_clear_flag(struct zram *zram, u32 index,
+ 	zram->table[index].flags &= ~BIT(flag);
+ }
+ 
++#ifdef CONFIG_ZRAM_MULTI_COMP
++#define ZRAM_COMP_PRIORITY_MASK	(BIT(ZRAM_COMP_PRIORITY_BIT1) | \
++				 BIT(ZRAM_COMP_PRIORITY_BIT2))
++
++static inline u32 zram_get_priority(struct zram *zram, u32 index)
++{
++	return (zram->table[index].flags & ZRAM_COMP_PRIORITY_MASK) >>
++		ZRAM_COMP_PRIORITY_BIT1;
++}
++
++static inline void zram_set_priority(struct zram *zram, u32 index, u32 prio)
++{
++	zram->table[index].flags &= ~ZRAM_COMP_PRIORITY_MASK;
++	zram->table[index].flags |=
++		((unsigned long)(prio & 0x3) << ZRAM_COMP_PRIORITY_BIT1);
++}
++#else
++static inline u32 zram_get_priority(struct zram *zram, u32 index)
++{
++	return ZRAM_PRIMARY_COMP;
++}
++
++static inline void zram_set_priority(struct zram *zram, u32 index, u32 prio)
++{
++}
++#endif
++
+ static inline void zram_set_element(struct zram *zram, u32 index,
+ 			unsigned long element)
+ {
+@@ -1294,6 +1321,11 @@ static void zram_free_page(struct zram *zram, size_t index)
+ #endif
+ 	if (zram_test_flag(zram, index, ZRAM_IDLE))
+ 		zram_clear_flag(zram, index, ZRAM_IDLE);
++#ifdef CONFIG_ZRAM_MULTI_COMP
++	if (zram_test_flag(zram, index, ZRAM_INCOMPRESSIBLE))
++		zram_clear_flag(zram, index, ZRAM_INCOMPRESSIBLE);
++	zram_set_priority(zram, index, ZRAM_PRIMARY_COMP);
++#endif
+ 
+ 	if (zram_test_flag(zram, index, ZRAM_HUGE)) {
+ 		zram_clear_flag(zram, index, ZRAM_HUGE);
+@@ -1377,12 +1409,13 @@ static int __zram_bvec_read(struct zram *zram, struct page *page, u32 index,
+ 		kunmap_atomic(dst);
+ 		ret = 0;
+ 	} else {
+-		struct zcomp_strm *zstrm = zcomp_stream_get(zram->comp);
++		u32 prio = zram_get_priority(zram, index);
++		struct zcomp_strm *zstrm = zcomp_stream_get(zram->comps[prio]);
+ 
+ 		dst = kmap_atomic(page);
+ 		ret = zcomp_decompress(zstrm, src, size, dst);
+ 		kunmap_atomic(dst);
+-		zcomp_stream_put(zram->comp);
++		zcomp_stream_put(zram->comps[prio]);
+ 	}
+ 	zs_unmap_object(zram->mem_pool, zram_entry_handle(zram, entry));
+ 	zram_slot_unlock(zram, index);
+@@ -1458,13 +1491,13 @@ static int __zram_bvec_write(struct zram *zram, struct bio_vec *bvec,
+ 	}
+ 
+ compress_again:
+-	zstrm = zcomp_stream_get(zram->comp);
++	zstrm = zcomp_stream_get(zram->comps[ZRAM_PRIMARY_COMP]);
+ 	src = kmap_atomic(page);
+ 	ret = zcomp_compress(zstrm, src, &comp_len);
+ 	kunmap_atomic(src);
+ 
+ 	if (unlikely(ret)) {
+-		zcomp_stream_put(zram->comp);
++		zcomp_stream_put(zram->comps[ZRAM_PRIMARY_COMP]);
+ 		pr_err("Compression failed! err=%d\n", ret);
+ 		if (entry)
+ 			zram_entry_free(zram, entry);
+@@ -1494,7 +1527,7 @@ static int __zram_bvec_write(struct zram *zram, struct bio_vec *bvec,
+ 				__GFP_MOVABLE |
+ 				__GFP_CMA);
+ 	if (!entry) {
+-		zcomp_stream_put(zram->comp);
++		zcomp_stream_put(zram->comps[ZRAM_PRIMARY_COMP]);
+ 		atomic64_inc(&zram->stats.writestall);
+ 		entry = zram_entry_alloc(zram, comp_len,
+ 				GFP_NOIO | __GFP_HIGHMEM |
+@@ -1508,7 +1541,7 @@ static int __zram_bvec_write(struct zram *zram, struct bio_vec *bvec,
+ 	update_used_max(zram, alloced_pages);
+ 
+ 	if (zram->limit_pages && alloced_pages > zram->limit_pages) {
+-		zcomp_stream_put(zram->comp);
++		zcomp_stream_put(zram->comps[ZRAM_PRIMARY_COMP]);
+ 		zram_entry_free(zram, entry);
+ 		return -ENOMEM;
+ 	}
+@@ -1523,7 +1556,7 @@ static int __zram_bvec_write(struct zram *zram, struct bio_vec *bvec,
+ 	if (comp_len == PAGE_SIZE)
+ 		kunmap_atomic(src);
+ 
+-	zcomp_stream_put(zram->comp);
++	zcomp_stream_put(zram->comps[ZRAM_PRIMARY_COMP]);
+ 	zs_unmap_object(zram->mem_pool, zram_entry_handle(zram, entry));
+ 	atomic64_add(comp_len, &zram->stats.compr_data_size);
+ 	zram_dedup_insert(zram, entry, checksum);
+@@ -1822,7 +1855,7 @@ static void zram_reset_device(struct zram *zram)
+ 		return;
+ 	}
+ 
+-	comp = zram->comp;
++	comp = zram->comps[ZRAM_PRIMARY_COMP];
+ 	disksize = zram->disksize;
+ 	zram->disksize = 0;
+ 
+@@ -1834,6 +1867,20 @@ static void zram_reset_device(struct zram *zram)
+ 	zram_meta_free(zram, disksize);
+ 	memset(&zram->stats, 0, sizeof(zram->stats));
+ 	zcomp_destroy(comp);
++	zram->comps[ZRAM_PRIMARY_COMP] = NULL;
++#ifdef CONFIG_ZRAM_MULTI_COMP
++	{
++		u32 prio;
++
++		for (prio = ZRAM_SECONDARY_COMP; prio < ZRAM_MAX_COMPS; prio++) {
++			if (zram->comps[prio]) {
++				zcomp_destroy(zram->comps[prio]);
++				zram->comps[prio] = NULL;
++			}
++		}
++	}
++#endif
++	zram->num_active_comps = 0;
+ 	reset_bdev(zram);
+ }
+ 
+@@ -1870,7 +1917,35 @@ static ssize_t disksize_store(struct device *dev,
+ 		goto out_free_meta;
+ 	}
+ 
+-	zram->comp = comp;
++	zram->comps[ZRAM_PRIMARY_COMP] = comp;
++	zram->num_active_comps = 1;
++#ifdef CONFIG_ZRAM_MULTI_COMP
++	{
++		u32 prio;
++
++		for (prio = ZRAM_SECONDARY_COMP; prio < ZRAM_MAX_COMPS; prio++) {
++			if (!zram->comp_algs[prio])
++				continue;
++			comp = zcomp_create(zram->comp_algs[prio]);
++			if (IS_ERR(comp)) {
++				pr_err("Cannot initialise %s secondary backend\n",
++				       zram->comp_algs[prio]);
++				err = PTR_ERR(comp);
++				while (prio > ZRAM_PRIMARY_COMP) {
++					prio--;
++					if (zram->comps[prio]) {
++						zcomp_destroy(zram->comps[prio]);
++						zram->comps[prio] = NULL;
++					}
++				}
++				zram->num_active_comps = 0;
++				goto out_free_meta;
++			}
++			zram->comps[prio] = comp;
++			zram->num_active_comps++;
++		}
++	}
++#endif
+ 	zram->disksize = disksize;
+ 	set_capacity(zram->disk, zram->disksize >> SECTOR_SHIFT);
+ 
+@@ -1931,6 +2006,328 @@ static ssize_t reset_store(struct device *dev,
+ 	return len;
+ }
+ 
++#ifdef CONFIG_ZRAM_MULTI_COMP
++static ssize_t recomp_algorithm_show(struct device *dev,
++				     struct device_attribute *attr,
++				     char *buf)
++{
++	struct zram *zram = dev_to_zram(dev);
++	ssize_t sz = 0;
++	u32 prio;
++
++	down_read(&zram->init_lock);
++	for (prio = ZRAM_SECONDARY_COMP; prio < ZRAM_MAX_COMPS; prio++) {
++		if (!zram->comp_algs[prio])
++			continue;
++		sz += scnprintf(buf + sz, PAGE_SIZE - sz - 2, "#%u: ", prio);
++		sz += zcomp_available_show(zram->comp_algs[prio], buf + sz);
++	}
++	up_read(&zram->init_lock);
++
++	return sz;
++}
++
++static ssize_t recomp_algorithm_store(struct device *dev,
++				      struct device_attribute *attr,
++				      const char *buf, size_t len)
++{
++	struct zram *zram = dev_to_zram(dev);
++	int prio = ZRAM_SECONDARY_COMP;
++	char *kbuf, *args, *param, *val;
++	char *alg = NULL;
++	char *alg_dup;
++	int ret = 0;
++
++	kbuf = kstrdup(buf, GFP_KERNEL);
++	if (!kbuf)
++		return -ENOMEM;
++
++	args = skip_spaces(kbuf);
++	while (*args) {
++		args = next_arg(args, &param, &val);
++		if (!val || !*val) {
++			ret = -EINVAL;
++			goto out_free;
++		}
++		if (!strcmp(param, "algo")) {
++			alg = val;
++			continue;
++		}
++		if (!strcmp(param, "priority")) {
++			ret = kstrtoint(val, 10, &prio);
++			if (ret)
++				goto out_free;
++			continue;
++		}
++	}
++
++	if (!alg || prio < ZRAM_SECONDARY_COMP || prio >= ZRAM_MAX_COMPS) {
++		ret = -EINVAL;
++		goto out_free;
++	}
++
++	if (!zcomp_available_algorithm(alg)) {
++		ret = -EINVAL;
++		goto out_free;
++	}
++
++	alg_dup = kstrdup(alg, GFP_KERNEL);
++	if (!alg_dup) {
++		ret = -ENOMEM;
++		goto out_free;
++	}
++
++	down_write(&zram->init_lock);
++	if (init_done(zram)) {
++		up_write(&zram->init_lock);
++		kfree(alg_dup);
++		ret = -EBUSY;
++		goto out_free;
++	}
++	kfree(zram->comp_algs[prio]);
++	zram->comp_algs[prio] = alg_dup;
++	up_write(&zram->init_lock);
++
++out_free:
++	kfree(kbuf);
++	return ret ? ret : len;
++}
++
++static int zram_recompress_page(struct zram *zram, u32 index, struct page *page,
++				u32 threshold, u32 prio, u32 prio_max)
++{
++	struct zcomp_strm *zstrm = NULL;
++	struct zram_entry *entry, *new_entry;
++	unsigned int comp_len_old, comp_len_new;
++	u32 orig_prio, num_recomps = 0;
++	void *src, *dst;
++	int ret;
++
++	entry = zram_get_entry(zram, index);
++	if (!entry)
++		return 0;
++
++	comp_len_old = zram_get_obj_size(zram, index);
++	if (threshold && comp_len_old < threshold)
++		return 0;
++
++	orig_prio = zram_get_priority(zram, index);
++	if (orig_prio >= prio_max - 1)
++		return 0;
++
++	/* Decompress existing object into scratch page */
++	src = zs_map_object(zram->mem_pool,
++			    zram_entry_handle(zram, entry), ZS_MM_RO);
++	if (comp_len_old == PAGE_SIZE) {
++		dst = kmap_atomic(page);
++		memcpy(dst, src, PAGE_SIZE);
++		kunmap_atomic(dst);
++		ret = 0;
++	} else {
++		zstrm = zcomp_stream_get(zram->comps[orig_prio]);
++		dst = kmap_atomic(page);
++		ret = zcomp_decompress(zstrm, src, comp_len_old, dst);
++		kunmap_atomic(dst);
++		zcomp_stream_put(zram->comps[orig_prio]);
++	}
++	zs_unmap_object(zram->mem_pool, zram_entry_handle(zram, entry));
++	if (ret)
++		return ret;
++
++	/* Try secondary algorithms strictly higher than current priority */
++	zstrm = NULL;
++	for (; prio < prio_max; prio++) {
++		if (!zram->comps[prio] || prio <= orig_prio)
++			continue;
++
++		comp_len_new = PAGE_SIZE;
++		num_recomps++;
++		zstrm = zcomp_stream_get(zram->comps[prio]);
++		src = kmap_atomic(page);
++		ret = zcomp_compress(zstrm, src, &comp_len_new);
++		kunmap_atomic(src);
++		if (ret) {
++			zcomp_stream_put(zram->comps[prio]);
++			return ret;
++		}
++
++		if (comp_len_new >= comp_len_old ||
++		    (threshold && comp_len_new >= threshold)) {
++			zcomp_stream_put(zram->comps[prio]);
++			zstrm = NULL;
++			continue;
++		}
++
++		break;
++	}
++
++	if (!zstrm) {
++		if (num_recomps && num_recomps == zram->num_active_comps - 1)
++			zram_set_flag(zram, index, ZRAM_INCOMPRESSIBLE);
++		return 0;
++	}
++
++	new_entry = zram_entry_alloc(zram, comp_len_new,
++				     __GFP_KSWAPD_RECLAIM | __GFP_NOWARN |
++				     __GFP_HIGHMEM | __GFP_MOVABLE | __GFP_CMA);
++	if (!new_entry) {
++		zcomp_stream_put(zram->comps[prio]);
++		return 0;
++	}
++
++	dst = zs_map_object(zram->mem_pool,
++			    zram_entry_handle(zram, new_entry), ZS_MM_WO);
++	memcpy(dst, zstrm->buffer, comp_len_new);
++	zcomp_stream_put(zram->comps[prio]);
++	zs_unmap_object(zram->mem_pool, zram_entry_handle(zram, new_entry));
++
++	zram_free_page(zram, index);
++	zram_set_entry(zram, index, new_entry);
++	zram_set_obj_size(zram, index, comp_len_new);
++	zram_set_priority(zram, index, prio);
++	atomic64_add(comp_len_new, &zram->stats.compr_data_size);
++	atomic64_inc(&zram->stats.pages_stored);
++
++	return 0;
++}
++
++#define RECOMPRESS_IDLE		(1 << 0)
++#define RECOMPRESS_HUGE		(1 << 1)
++
++static ssize_t recompress_store(struct device *dev,
++				struct device_attribute *attr,
++				const char *buf, size_t len)
++{
++	u32 prio = ZRAM_SECONDARY_COMP, prio_max = ZRAM_MAX_COMPS;
++	struct zram *zram = dev_to_zram(dev);
++	unsigned long nr_pages;
++	char *kbuf, *args, *param, *val, *algo = NULL;
++	u32 mode = 0, threshold = 0;
++	unsigned long index;
++	struct page *page;
++	ssize_t ret;
++
++	kbuf = kstrdup(buf, GFP_KERNEL);
++	if (!kbuf)
++		return -ENOMEM;
++
++	args = skip_spaces(kbuf);
++	while (*args) {
++		args = next_arg(args, &param, &val);
++		if (!val || !*val) {
++			ret = -EINVAL;
++			goto out_free;
++		}
++		if (!strcmp(param, "type")) {
++			if (!strcmp(val, "idle"))
++				mode = RECOMPRESS_IDLE;
++			else if (!strcmp(val, "huge"))
++				mode = RECOMPRESS_HUGE;
++			else if (!strcmp(val, "huge_idle"))
++				mode = RECOMPRESS_IDLE | RECOMPRESS_HUGE;
++			else {
++				ret = -EINVAL;
++				goto out_free;
++			}
++			continue;
++		}
++		if (!strcmp(param, "threshold")) {
++			ret = kstrtouint(val, 10, &threshold);
++			if (ret)
++				goto out_free;
++			continue;
++		}
++		if (!strcmp(param, "algo")) {
++			algo = val;
++			continue;
++		}
++	}
++
++	if (threshold >= PAGE_SIZE) {
++		ret = -EINVAL;
++		goto out_free;
++	}
++
++	down_read(&zram->init_lock);
++	if (!init_done(zram) || zram->num_active_comps <= 1) {
++		ret = -EINVAL;
++		goto release_init_lock;
++	}
++
++	/*
++	 * Avoid racing with zram_dedup RB-tree lookups when deduplication
++	 * is active on this zram device; multi-comp requires use_dedup=0.
++	 */
++	if (zram_dedup_enabled(zram)) {
++		ret = -EOPNOTSUPP;
++		goto release_init_lock;
++	}
++
++	if (algo) {
++		bool found = false;
++
++		for (; prio < ZRAM_MAX_COMPS; prio++) {
++			if (!zram->comp_algs[prio])
++				continue;
++			if (!strcmp(zram->comp_algs[prio], algo)) {
++				prio_max = min(prio + 1, ZRAM_MAX_COMPS);
++				found = true;
++				break;
++			}
++		}
++		if (!found) {
++			ret = -EINVAL;
++			goto release_init_lock;
++		}
++	}
++
++	page = alloc_page(GFP_KERNEL);
++	if (!page) {
++		ret = -ENOMEM;
++		goto release_init_lock;
++	}
++
++	nr_pages = zram->disksize >> PAGE_SHIFT;
++	ret = len;
++	for (index = 0; index < nr_pages; index++) {
++		int err = 0;
++
++		zram_slot_lock(zram, index);
++		if (!zram_get_entry(zram, index))
++			goto next;
++		if (mode & RECOMPRESS_IDLE &&
++		    !zram_test_flag(zram, index, ZRAM_IDLE))
++			goto next;
++		if (mode & RECOMPRESS_HUGE &&
++		    !zram_test_flag(zram, index, ZRAM_HUGE))
++			goto next;
++		if (zram_test_flag(zram, index, ZRAM_WB) ||
++		    zram_test_flag(zram, index, ZRAM_UNDER_WB) ||
++		    zram_test_flag(zram, index, ZRAM_SAME) ||
++		    zram_test_flag(zram, index, ZRAM_INCOMPRESSIBLE))
++			goto next;
++
++		err = zram_recompress_page(zram, index, page, threshold,
++					   prio, prio_max);
++next:
++		zram_slot_unlock(zram, index);
++		if (err) {
++			ret = err;
++			break;
++		}
++		cond_resched();
++	}
++
++	__free_page(page);
++
++release_init_lock:
++	up_read(&zram->init_lock);
++out_free:
++	kfree(kbuf);
++	return ret;
++}
++#endif
++
+ static int zram_open(struct block_device *bdev, fmode_t mode)
+ {
+ 	int ret = 0;
+@@ -1962,6 +2359,10 @@ static DEVICE_ATTR_WO(mem_used_max);
+ static DEVICE_ATTR_WO(idle);
+ static DEVICE_ATTR_RW(max_comp_streams);
+ static DEVICE_ATTR_RW(comp_algorithm);
++#ifdef CONFIG_ZRAM_MULTI_COMP
++static DEVICE_ATTR_RW(recomp_algorithm);
++static DEVICE_ATTR_WO(recompress);
++#endif
+ #ifdef CONFIG_ZRAM_WRITEBACK
+ static DEVICE_ATTR_RW(backing_dev);
+ static DEVICE_ATTR_WO(writeback);
+@@ -1984,6 +2385,10 @@ static struct attribute *zram_disk_attrs[] = {
+ 	&dev_attr_idle.attr,
+ 	&dev_attr_max_comp_streams.attr,
+ 	&dev_attr_comp_algorithm.attr,
++#ifdef CONFIG_ZRAM_MULTI_COMP
++	&dev_attr_recomp_algorithm.attr,
++	&dev_attr_recompress.attr,
++#endif
+ #ifdef CONFIG_ZRAM_WRITEBACK
+ 	&dev_attr_backing_dev.attr,
+ 	&dev_attr_writeback.attr,
+diff --git a/drivers/block/zram/zram_drv.h b/drivers/block/zram/zram_drv.h
+index 22f8366d7..a1d3e6a8f 100644
+--- a/drivers/block/zram/zram_drv.h
++++ b/drivers/block/zram/zram_drv.h
+@@ -52,6 +52,11 @@ enum zram_pageflags {
+ 	ZRAM_UNDER_WB,	/* page is under writeback */
+ 	ZRAM_HUGE,	/* Incompressible page */
+ 	ZRAM_IDLE,	/* not accessed page since last idle marking */
++#ifdef CONFIG_ZRAM_MULTI_COMP
++	ZRAM_INCOMPRESSIBLE, /* none of the algorithms could compress it */
++	ZRAM_COMP_PRIORITY_BIT1, /* 2-bit compression priority [0..3] */
++	ZRAM_COMP_PRIORITY_BIT2,
++#endif
+ 
+ 	__NR_ZRAM_PAGEFLAGS,
+ };
+@@ -109,10 +114,20 @@ struct zram_hash {
+ 	struct rb_root rb_root;
+ };
+ 
++#define ZRAM_PRIMARY_COMP	0U
++#define ZRAM_SECONDARY_COMP	1U
++#ifndef CONFIG_ZRAM_MULTI_COMP
++#define ZRAM_MAX_COMPS		1U
++#else
++#define ZRAM_MAX_COMPS		4U
++#endif
++
+ struct zram {
+ 	struct zram_table_entry *table;
+ 	struct zs_pool *mem_pool;
+-	struct zcomp *comp;
++	struct zcomp *comps[ZRAM_MAX_COMPS];
++	char *comp_algs[ZRAM_MAX_COMPS];
++	u32 num_active_comps;
+ 	struct gendisk *disk;
+ 	struct zram_hash *hash;
+ 	size_t hash_size;
+-- 
+2.47.3
+

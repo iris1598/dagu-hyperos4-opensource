@@ -1,0 +1,63 @@
+From b960caf982aa2a868aebb4f1a9c8a12ca5a07426 Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 13:25:41 +0800
+Subject: [PATCH 31/43] power: supply: smb5-dagu: Quiet unsupported
+ SCOPE/DEBUG_BATTERY/CP_DIE_TEMP props
+
+---
+ drivers/power/supply/qcom/qpnp-smb5-dagu.c | 6 ++++++
+ drivers/power/supply/qcom/smb5-lib-dagu.c  | 7 ++++++-
+ 2 files changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/qcom/qpnp-smb5-dagu.c b/drivers/power/supply/qcom/qpnp-smb5-dagu.c
+index ab4ececb8..e7de07aba 100644
+--- a/drivers/power/supply/qcom/qpnp-smb5-dagu.c
++++ b/drivers/power/supply/qcom/qpnp-smb5-dagu.c
+@@ -1931,6 +1931,9 @@ static int smb5_usb_port_get_prop(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+ 		rc = smblib_get_prop_input_current_settled(chg, val);
+ 		break;
++	case POWER_SUPPLY_PROP_SCOPE:
++		pr_debug("Get prop %d is not supported in pc_port\n", psp);
++		return -EINVAL;
+ 	default:
+ 		pr_err_ratelimited("Get prop %d is not supported in pc_port\n",
+ 				psp);
+@@ -3224,6 +3227,9 @@ static int smb5_batt_get_prop(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_SMART_BATTERY:
+ 		val->intval = chg->smartBatVal;
+ 		break;
++	case POWER_SUPPLY_PROP_SCOPE:
++		pr_debug("batt power supply prop %d not supported\n", psp);
++		return -EINVAL;
+ 	default:
+ 		pr_err("batt power supply prop %d not supported\n", psp);
+ 		return -EINVAL;
+diff --git a/drivers/power/supply/qcom/smb5-lib-dagu.c b/drivers/power/supply/qcom/smb5-lib-dagu.c
+index 134a6af3b..96db4fd34 100644
+--- a/drivers/power/supply/qcom/smb5-lib-dagu.c
++++ b/drivers/power/supply/qcom/smb5-lib-dagu.c
+@@ -1783,7 +1783,10 @@ void smblib_suspend_on_debug_battery(struct smb_charger *chg)
+ 	rc = smblib_get_prop_from_bms(chg,
+ 			POWER_SUPPLY_PROP_DEBUG_BATTERY, &val);
+ 	if (rc < 0) {
+-		smblib_err(chg, "Couldn't get debug battery prop rc=%d\n", rc);
++		if (rc == -EINVAL)
++			pr_debug("debug battery prop unsupported rc=%d\n", rc);
++		else
++			smblib_err(chg, "Couldn't get debug battery prop rc=%d\n", rc);
+ 		return;
+ 	}
+ 	if (chg->suspend_input_on_debug_batt) {
+@@ -6423,6 +6426,8 @@ int smblib_get_prop_smb_health(struct smb_charger *chg)
+ 
+ 	rc = power_supply_get_property(chg->cp_psy,
+ 				POWER_SUPPLY_PROP_CP_DIE_TEMP, &prop);
++	if (rc == -EINVAL)
++		return POWER_SUPPLY_HEALTH_UNKNOWN;
+ 	if (rc < 0)
+ 		return rc;
+ 
+-- 
+2.47.3
+

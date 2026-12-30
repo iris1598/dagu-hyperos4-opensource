@@ -1,0 +1,182 @@
+From 93754cac17fefe0fe3919ed2e23e8c5e430e223a Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 15:20:27 +0800
+Subject: [PATCH 36/43] binder: Backport HyperOS 4 binder_prio RT boost rules
+ (aligned with sheng OS4.0.4.0)
+
+---
+ .../vendor/xiaomi/dagu-a17-hyperos.config     |   3 +
+ drivers/android/Kconfig                       |  10 ++
+ drivers/android/binder.c                      | 111 +++++++++++++++++-
+ 3 files changed, 123 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 45e368db7..ff2e9c8dc 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -152,3 +152,6 @@ CONFIG_THINLTO=y
+ 
+ # Task V2.1: Align with stock sheng OS4 & dagu OS2 - disable BLK_WBT on UFS 3.1
+ # CONFIG_BLK_WBT is not set
++
++# Task V2.2: HyperOS 4.0.4.0 binder_prio RT boost rules (from 1_sheng_os4)
++CONFIG_MI_BINDER_PRIO=y
+diff --git a/drivers/android/Kconfig b/drivers/android/Kconfig
+index 32fb9e5b6..afc81ce3d 100644
+--- a/drivers/android/Kconfig
++++ b/drivers/android/Kconfig
+@@ -54,6 +54,16 @@ config ANDROID_BINDER_IPC_SELFTEST
+ 	  exhaustively with combinations of various buffer sizes and
+ 	  alignments.
+ 
++config MI_BINDER_PRIO
++	bool "Xiaomi HyperOS 4 binder RT priority boost (Launcher/SystemUI/WMShell/SF/passBlur/hwservicemanager)"
++	depends on ANDROID_BINDER_IPC
++	default y
++	help
++	  Boost synchronous RT binder transactions aligned with HyperOS 4.0.4.0
++	  (1_sheng_os4) binder_prio.ko rules, including wmshell.main, RenderThread,
++	  passBlur, hwservicemanager, 9 lunch_name_tid cross-process rules, and
++	  cameraserver. Restored automatically via binder_restore_priority().
++
+ config ANDROID_VENDOR_HOOKS
+ 	bool "Android Vendor Hooks"
+ 	depends on TRACEPOINTS
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index 6739d6ea8..3ba150c49 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -1277,12 +1277,107 @@ static void binder_restore_priority(struct task_struct *task,
+ 	binder_do_set_priority(task, desired, /* verify = */ false);
+ }
+ 
++#ifdef CONFIG_MI_BINDER_PRIO
++struct mi_binder_rt_rule {
++	const char *from_leader;
++	const char *from_comm_sub;
++	const char *to_proc;
++};
++
++static const struct mi_binder_rt_rule mi_binder_os4_rules[] = {
++	{ "ndroid.systemui", "wmshell.main",   "com.miui.home" },
++	{ "system_server",   "binder:",        "ndroid.systemui" },
++	{ "system_server",   "android.anim",   "ndroid.systemui" },
++	{ "surfaceflinger",  "BckgrndExec HP", "system_server" },
++	{ "com.miui.home",   "binder:",        "system_server" },
++	{ "com.miui.home",   "binder:",        "ndroid.systemui" },
++	{ "com.miui.home",   "window-rt",      "system_server" },
++	{ "system_server",   "binder:",        "com.miui.home" },
++	{ "com.miui.home",   "1.ui",           "system_server" },
++};
++
++static bool mi_binder_should_boost_rt(struct binder_transaction *t)
++{
++	static const char * const main_tasks[] = {
++		"com.miui.home",
++		"ndroid.systemui",
++		"surfaceflinger",
++		"com.sina.weibo",
++	};
++	struct task_struct *from_task, *leader, *to_tsk;
++	size_t i;
++
++	if (!t || !t->from || !t->from->task || !t->to_proc || !t->to_proc->tsk)
++		return false;
++	if (t->flags & TF_ONE_WAY)
++		return false;
++
++	from_task = t->from->task;
++	if (!is_rt_policy(from_task->policy))
++		return false;
++
++	leader = from_task->group_leader;
++	if (!leader)
++		return false;
++	to_tsk = t->to_proc->tsk;
++
++	/* 1. SystemUI wmshell.main (split-screen / freeform / recents) */
++	if (!strncmp(leader->comm, "ndroid.systemui", 15) &&
++	    !strncmp(from_task->comm, "wmshell.main", 12))
++		return true;
++
++	/* 2. com.miui.home RenderThread -> surfaceflinger */
++	if (!strncmp(leader->comm, "com.miui.home", 13) &&
++	    !strncmp(from_task->comm, "RenderThread", 12) &&
++	    !strncmp(to_tsk->comm, "surfaceflinger", 14))
++		return true;
++
++	/* 3. surfaceflinger passBlur (HyperOS 4 realtime blur) */
++	if (!strncmp(leader->comm, "surfaceflinger", 14) &&
++	    !strncmp(from_task->comm, "passBlur", 8))
++		return true;
++
++	/* 4. RT synchronous calls targeting hwservicemanager (AIDL->HIDL bridge) */
++	if (!strncmp(to_tsk->comm, "hwservicemanage", 15))
++		return true;
++
++	/* 5. Main-thread match vs 9 OS4 cross-process lunch_name_tid rules */
++	if (from_task->pid == from_task->tgid) {
++		for (i = 0; i < ARRAY_SIZE(main_tasks); i++) {
++			if (!strncmp(from_task->comm, main_tasks[i],
++				     strlen(main_tasks[i])))
++				return true;
++		}
++	} else {
++		for (i = 0; i < ARRAY_SIZE(mi_binder_os4_rules); i++) {
++			const struct mi_binder_rt_rule *r = &mi_binder_os4_rules[i];
++
++			if (!strncmp(leader->comm, r->from_leader,
++				     strlen(r->from_leader)) &&
++			    strstr(from_task->comm, r->from_comm_sub) &&
++			    !strncmp(to_tsk->comm, r->to_proc,
++				     strlen(r->to_proc)))
++				return true;
++		}
++	}
++
++	/* 6. cameraserver RT synchronous calls */
++	if (!strncmp(leader->comm, "cameraserver", 12))
++		return true;
++
++	return false;
++}
++#endif
++
+ static void binder_transaction_priority(struct task_struct *task,
+ 					struct binder_transaction *t,
+ 					struct binder_priority node_prio,
+ 					bool inherit_rt)
+ {
+ 	struct binder_priority desired_prio = t->priority;
++#ifdef CONFIG_MI_BINDER_PRIO
++	bool force_mi_rt = false;
++#endif
+ 
+ 	if (t->set_priority_called)
+ 		return;
+@@ -1309,7 +1404,21 @@ static void binder_transaction_priority(struct task_struct *task,
+ 		desired_prio = node_prio;
+ 	}
+ 
+-	binder_set_priority(task, desired_prio);
++#ifdef CONFIG_MI_BINDER_PRIO
++	if (mi_binder_should_boost_rt(t)) {
++		if (!is_rt_policy(desired_prio.sched_policy) ||
++		    desired_prio.prio > 98) {
++			desired_prio.sched_policy = SCHED_FIFO;
++			desired_prio.prio = 98;
++		}
++		force_mi_rt = true;
++	}
++
++	if (force_mi_rt)
++		binder_do_set_priority(task, desired_prio, /* verify = */ false);
++	else
++#endif
++		binder_set_priority(task, desired_prio);
+ }
+ 
+ static struct binder_node *binder_get_node_ilocked(struct binder_proc *proc,
+-- 
+2.47.3
+

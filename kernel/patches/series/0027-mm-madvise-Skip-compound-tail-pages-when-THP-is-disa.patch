@@ -1,0 +1,32 @@
+From 4476b23e3534a89403a544e550aaf9bb1249a4ca Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 13:25:39 +0800
+Subject: [PATCH 27/43] mm/madvise: Skip compound/tail pages when THP is
+ disabled
+
+---
+ mm/madvise.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/mm/madvise.c b/mm/madvise.c
+index 6d4e75c38..2ad887872 100644
+--- a/mm/madvise.c
++++ b/mm/madvise.c
+@@ -401,6 +401,14 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+ 			continue;
+ 		}
+ 
++		/*
++		 * When CONFIG_TRANSPARENT_HUGEPAGE=n, PageTransCompound() is 0,
++		 * so non-THP compound/tail pages can reach isolate_lru_page()
++		 * and trigger WARN_RATELIMIT(PageTail(page)). Skip them safely.
++		 */
++		if (PageCompound(page))
++			continue;
++
+ 		if (page_mapcount(page) != 1)
+ 			continue;
+ 
+-- 
+2.47.3
+

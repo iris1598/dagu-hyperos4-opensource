@@ -1,0 +1,296 @@
+From 30fad7cb23e2b49dbad04f5f005bbf7eab05e2aa Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 11:16:33 +0800
+Subject: [PATCH 20/43] syscalls: Backport pidfd_getfd (438) and faccessat2
+ (439)
+
+---
+ arch/arm64/include/asm/unistd32.h |  4 ++
+ fs/open.c                         | 77 ++++++++++++++++++-------------
+ include/linux/syscalls.h          |  2 +
+ include/uapi/asm-generic/unistd.h |  4 ++
+ include/uapi/linux/fcntl.h        |  1 +
+ kernel/pid.c                      | 72 +++++++++++++++++++++++++++++
+ kernel/sys_ni.c                   |  2 +
+ 7 files changed, 131 insertions(+), 31 deletions(-)
+
+diff --git a/arch/arm64/include/asm/unistd32.h b/arch/arm64/include/asm/unistd32.h
+index b38a21ada..72f2c794e 100644
+--- a/arch/arm64/include/asm/unistd32.h
++++ b/arch/arm64/include/asm/unistd32.h
+@@ -827,6 +827,10 @@ __SYSCALL(__NR_pidfd_open, sys_pidfd_open)
+ __SYSCALL(__NR_clone3, sys_clone3)
+ #define __NR_close_range 436
+ __SYSCALL(__NR_close_range, sys_close_range)
++#define __NR_pidfd_getfd 438
++__SYSCALL(__NR_pidfd_getfd, sys_pidfd_getfd)
++#define __NR_faccessat2 439
++__SYSCALL(__NR_faccessat2, sys_faccessat2)
+ #define __NR_epoll_pwait2 441
+ __SYSCALL(__NR_epoll_pwait2, compat_sys_epoll_pwait2)
+ 
+diff --git a/fs/open.c b/fs/open.c
+index 13d70db56..1d7f686a0 100644
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -354,22 +354,14 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
+  * We do this by temporarily clearing all FS-related capabilities and
+  * switching the fsuid/fsgid around to the real ones.
+  */
+-long do_faccessat(int dfd, const char __user *filename, int mode)
++static const struct cred *access_override_creds(void)
+ {
+ 	const struct cred *old_cred;
+ 	struct cred *override_cred;
+-	struct path path;
+-	struct inode *inode;
+-	struct vfsmount *mnt;
+-	int res;
+-	unsigned int lookup_flags = LOOKUP_FOLLOW;
+-
+-	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
+-		return -EINVAL;
+ 
+ 	override_cred = prepare_creds();
+ 	if (!override_cred)
+-		return -ENOMEM;
++		return NULL;
+ 
+ 	override_cred->fsuid = override_cred->uid;
+ 	override_cred->fsgid = override_cred->gid;
+@@ -384,26 +376,38 @@ long do_faccessat(int dfd, const char __user *filename, int mode)
+ 				override_cred->cap_permitted;
+ 	}
+ 
+-	/*
+-	 * The new set of credentials can *only* be used in
+-	 * task-synchronous circumstances, and does not need
+-	 * RCU freeing, unless somebody then takes a separate
+-	 * reference to it.
+-	 *
+-	 * NOTE! This is _only_ true because this credential
+-	 * is used purely for override_creds() that installs
+-	 * it as the subjective cred. Other threads will be
+-	 * accessing ->real_cred, not the subjective cred.
+-	 *
+-	 * If somebody _does_ make a copy of this (using the
+-	 * 'get_current_cred()' function), that will clear the
+-	 * non_rcu field, because now that other user may be
+-	 * expecting RCU freeing. But normal thread-synchronous
+-	 * cred accesses will keep things non-RCY.
+-	 */
+ 	override_cred->non_rcu = 1;
+-
+ 	old_cred = override_creds(override_cred);
++	put_cred(override_cred);
++	return old_cred;
++}
++
++static long do_faccessat_flags(int dfd, const char __user *filename,
++			       int mode, int flags)
++{
++	const struct cred *old_cred = NULL;
++	struct path path;
++	struct inode *inode;
++	struct vfsmount *mnt;
++	int res;
++	unsigned int lookup_flags = LOOKUP_FOLLOW;
++
++	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
++		return -EINVAL;
++
++	if (flags & ~(AT_EACCESS | AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
++		return -EINVAL;
++
++	if (flags & AT_SYMLINK_NOFOLLOW)
++		lookup_flags &= ~LOOKUP_FOLLOW;
++	if (flags & AT_EMPTY_PATH)
++		lookup_flags |= LOOKUP_EMPTY;
++
++	if (!(flags & AT_EACCESS)) {
++		old_cred = access_override_creds();
++		if (!old_cred)
++			return -ENOMEM;
++	}
+ retry:
+ 	res = user_path_at(dfd, filename, lookup_flags, &path);
+ 	if (res)
+@@ -446,14 +450,25 @@ long do_faccessat(int dfd, const char __user *filename, int mode)
+ 		goto retry;
+ 	}
+ out:
+-	revert_creds(old_cred);
+-	put_cred(override_cred);
++	if (old_cred)
++		revert_creds(old_cred);
+ 	return res;
+ }
+ 
++long do_faccessat(int dfd, const char __user *filename, int mode)
++{
++	return do_faccessat_flags(dfd, filename, mode, 0);
++}
++
+ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
+ {
+-	return do_faccessat(dfd, filename, mode);
++	return do_faccessat_flags(dfd, filename, mode, 0);
++}
++
++SYSCALL_DEFINE4(faccessat2, int, dfd, const char __user *, filename, int, mode,
++		int, flags)
++{
++	return do_faccessat_flags(dfd, filename, mode, flags);
+ }
+ 
+ SYSCALL_DEFINE2(access, const char __user *, filename, int, mode)
+diff --git a/include/linux/syscalls.h b/include/linux/syscalls.h
+index 4741aacb8..83e474a99 100644
+--- a/include/linux/syscalls.h
++++ b/include/linux/syscalls.h
+@@ -417,6 +417,7 @@ asmlinkage long sys_ftruncate64(unsigned int fd, loff_t length);
+ #endif
+ asmlinkage long sys_fallocate(int fd, int mode, loff_t offset, loff_t len);
+ asmlinkage long sys_faccessat(int dfd, const char __user *filename, int mode);
++asmlinkage long sys_faccessat2(int dfd, const char __user *filename, int mode, int flags);
+ asmlinkage long sys_chdir(const char __user *filename);
+ asmlinkage long sys_fchdir(unsigned int fd);
+ asmlinkage long sys_chroot(const char __user *filename);
+@@ -863,6 +864,7 @@ asmlinkage long sys_clock_adjtime(clockid_t which_clock,
+ asmlinkage long sys_syncfs(int fd);
+ asmlinkage long sys_setns(int fd, int nstype);
+ asmlinkage long sys_pidfd_open(pid_t pid, unsigned int flags);
++asmlinkage long sys_pidfd_getfd(int pidfd, int fd, unsigned int flags);
+ asmlinkage long sys_sendmmsg(int fd, struct mmsghdr __user *msg,
+ 			     unsigned int vlen, unsigned flags);
+ asmlinkage long sys_process_vm_readv(pid_t pid,
+diff --git a/include/uapi/asm-generic/unistd.h b/include/uapi/asm-generic/unistd.h
+index 4f282ec60..cf8328b5e 100644
+--- a/include/uapi/asm-generic/unistd.h
++++ b/include/uapi/asm-generic/unistd.h
+@@ -744,6 +744,10 @@ __SYSCALL(__NR_pidfd_open, sys_pidfd_open)
+ __SYSCALL(__NR_clone3, sys_clone3)
+ #define __NR_close_range 436
+ __SYSCALL(__NR_close_range, sys_close_range)
++#define __NR_pidfd_getfd 438
++__SYSCALL(__NR_pidfd_getfd, sys_pidfd_getfd)
++#define __NR_faccessat2 439
++__SYSCALL(__NR_faccessat2, sys_faccessat2)
+ #define __NR_epoll_pwait2 441
+ __SC_COMP(__NR_epoll_pwait2, sys_epoll_pwait2, compat_sys_epoll_pwait2)
+ 
+diff --git a/include/uapi/linux/fcntl.h b/include/uapi/linux/fcntl.h
+index a2f8658f1..ded3dd182 100644
+--- a/include/uapi/linux/fcntl.h
++++ b/include/uapi/linux/fcntl.h
+@@ -80,6 +80,7 @@
+                                            openat should use the current
+                                            working directory. */
+ #define AT_SYMLINK_NOFOLLOW	0x100   /* Do not follow symbolic links.  */
++#define AT_EACCESS		0x200	/* Test access permitted for effective IDs, not real IDs.  */
+ #define AT_REMOVEDIR		0x200   /* Remove directory instead of
+                                            unlinking file.  */
+ #define AT_SYMLINK_FOLLOW	0x400   /* Follow symbolic links.  */
+diff --git a/kernel/pid.c b/kernel/pid.c
+index 4e7d7409d..d1e6d577b 100644
+--- a/kernel/pid.c
++++ b/kernel/pid.c
+@@ -39,6 +39,9 @@
+ #include <linux/proc_ns.h>
+ #include <linux/proc_fs.h>
+ #include <linux/anon_inodes.h>
++#include <linux/file.h>
++#include <linux/security.h>
++#include <linux/ptrace.h>
+ #include <linux/sched/signal.h>
+ #include <linux/sched/task.h>
+ #include <linux/idr.h>
+@@ -583,6 +586,75 @@ SYSCALL_DEFINE2(pidfd_open, pid_t, pid, unsigned int, flags)
+ 	return fd;
+ }
+ 
++extern struct file *fget_task(struct task_struct *task, unsigned int fd);
++
++static struct file *__pidfd_fget(struct task_struct *task, int fd)
++{
++	struct file *file;
++	int ret;
++
++	ret = mutex_lock_killable(&task->signal->cred_guard_mutex);
++	if (ret)
++		return ERR_PTR(ret);
++
++	if (ptrace_may_access(task, PTRACE_MODE_ATTACH_REALCREDS))
++		file = fget_task(task, fd);
++	else
++		file = ERR_PTR(-EPERM);
++
++	mutex_unlock(&task->signal->cred_guard_mutex);
++
++	return file ?: ERR_PTR(-EBADF);
++}
++
++static int __do_pidfd_getfd(struct pid *pid, int fd)
++{
++	struct task_struct *task;
++	struct file *file;
++	int ret;
++
++	task = get_pid_task(pid, PIDTYPE_PID);
++	if (!task)
++		return -ESRCH;
++
++	file = __pidfd_fget(task, fd);
++	put_task_struct(task);
++	if (IS_ERR(file))
++		return PTR_ERR(file);
++
++	ret = security_file_receive(file);
++	if (ret) {
++		fput(file);
++		return ret;
++	}
++
++	ret = get_unused_fd_flags(O_CLOEXEC);
++	if (ret < 0)
++		fput(file);
++	else
++		fd_install(ret, file);
++
++	return ret;
++}
++
++SYSCALL_DEFINE3(pidfd_getfd, int, pidfd, int, fd, unsigned int, flags)
++{
++	struct pid *pid;
++	unsigned int f_flags;
++	int ret;
++
++	if (flags)
++		return -EINVAL;
++
++	pid = pidfd_get_pid(pidfd, &f_flags);
++	if (IS_ERR(pid))
++		return PTR_ERR(pid);
++
++	ret = __do_pidfd_getfd(pid, fd);
++	put_pid(pid);
++	return ret;
++}
++
+ void __init pid_idr_init(void)
+ {
+ 	/* Verify no one has done anything silly: */
+diff --git a/kernel/sys_ni.c b/kernel/sys_ni.c
+index 80f1bb9cf..7ecca6840 100644
+--- a/kernel/sys_ni.c
++++ b/kernel/sys_ni.c
+@@ -438,3 +438,5 @@ COND_SYSCALL(setuid16);
+ 
+ /* restartable sequence */
+ COND_SYSCALL(rseq);
++COND_SYSCALL(pidfd_getfd);
++COND_SYSCALL(faccessat2);
+-- 
+2.47.3
+

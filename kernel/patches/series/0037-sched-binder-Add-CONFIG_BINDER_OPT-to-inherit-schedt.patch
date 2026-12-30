@@ -1,0 +1,169 @@
+From ca6947f4dc4daccdcdecff23afc2b8be5f376617 Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 15:31:27 +0800
+Subject: [PATCH 37/43] sched/binder: Add CONFIG_BINDER_OPT to inherit
+ schedtune boost and prefer_idle on sync Binder IPC
+
+---
+ .../vendor/xiaomi/dagu-a17-hyperos.config     |  3 ++
+ drivers/android/Kconfig                       |  9 +++++
+ drivers/android/binder.c                      | 33 +++++++++++++++++++
+ include/linux/sched.h                         |  9 +++++
+ kernel/fork.c                                 |  4 +++
+ kernel/sched/tune.c                           |  8 +++++
+ 6 files changed, 66 insertions(+)
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index ff2e9c8dc..f57811b83 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -155,3 +155,6 @@ CONFIG_THINLTO=y
+ 
+ # Task V2.2: HyperOS 4.0.4.0 binder_prio RT boost rules (from 1_sheng_os4)
+ CONFIG_MI_BINDER_PRIO=y
++
++# Task V2.3: Native schedtune boost & prefer_idle inheritance on sync Binder IPC
++CONFIG_BINDER_OPT=y
+diff --git a/drivers/android/Kconfig b/drivers/android/Kconfig
+index afc81ce3d..64ac29e63 100644
+--- a/drivers/android/Kconfig
++++ b/drivers/android/Kconfig
+@@ -64,6 +64,15 @@ config MI_BINDER_PRIO
+ 	  passBlur, hwservicemanager, 9 lunch_name_tid cross-process rules, and
+ 	  cameraserver. Restored automatically via binder_restore_priority().
+ 
++config BINDER_OPT
++	bool "Inherit caller schedtune boost and prefer_idle on sync Binder IPC"
++	depends on ANDROID_BINDER_IPC && SCHED_TUNE
++	default y
++	help
++	  Propagate caller schedtune boost and prefer_idle hint to target
++	  binder threads for synchronous transactions, restoring automatically
++	  inside binder_restore_priority().
++
+ config ANDROID_VENDOR_HOOKS
+ 	bool "Android Vendor Hooks"
+ 	depends on TRACEPOINTS
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+index 3ba150c49..eaddfb8bb 100644
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -1271,9 +1271,41 @@ static void binder_set_priority(struct task_struct *task,
+ 	binder_do_set_priority(task, desired, /* verify = */ true);
+ }
+ 
++#ifdef CONFIG_BINDER_OPT
++static inline void binder_opt_inherit_schedtune(struct task_struct *to,
++						struct binder_transaction *t)
++{
++	struct task_struct *from;
++
++	if (!to || !t || !t->from || !t->from->task || (t->flags & TF_ONE_WAY))
++		return;
++	from = t->from->task;
++	to->binder_inherit_boost = schedtune_task_boost(from);
++	to->binder_inherit_prefer_idle = !!schedtune_prefer_idle(from);
++}
++
++static inline void binder_opt_restore_schedtune(struct task_struct *task)
++{
++	if (!task)
++		return;
++	task->binder_inherit_boost = 0;
++	task->binder_inherit_prefer_idle = 0;
++}
++#else
++static inline void binder_opt_inherit_schedtune(struct task_struct *to,
++						struct binder_transaction *t)
++{
++}
++
++static inline void binder_opt_restore_schedtune(struct task_struct *task)
++{
++}
++#endif
++
+ static void binder_restore_priority(struct task_struct *task,
+ 				    struct binder_priority desired)
+ {
++	binder_opt_restore_schedtune(task);
+ 	binder_do_set_priority(task, desired, /* verify = */ false);
+ }
+ 
+@@ -1419,6 +1451,7 @@ static void binder_transaction_priority(struct task_struct *task,
+ 	else
+ #endif
+ 		binder_set_priority(task, desired_prio);
++	binder_opt_inherit_schedtune(task, t);
+ }
+ 
+ static struct binder_node *binder_get_node_ilocked(struct binder_proc *proc,
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index 7a72df170..b702ac55e 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1403,6 +1403,10 @@ struct task_struct {
+ 	 */
+ 	u64				timer_slack_ns;
+ 	u64				default_timer_slack_ns;
++#ifdef CONFIG_BINDER_OPT
++	int				binder_inherit_boost;
++	unsigned int			binder_inherit_prefer_idle:1;
++#endif
+ 
+ #ifdef CONFIG_KASAN
+ 	unsigned int			kasan_depth;
+@@ -2282,4 +2286,9 @@ static inline void set_wake_up_idle(bool enabled)
+ 		current->flags &= ~PF_WAKE_UP_IDLE;
+ }
+ 
++#if defined(CONFIG_BINDER_OPT) && defined(CONFIG_SCHED_TUNE)
++int schedtune_task_boost(struct task_struct *tsk);
++int schedtune_prefer_idle(struct task_struct *tsk);
++#endif
++
+ #endif
+diff --git a/kernel/fork.c b/kernel/fork.c
+index 978bcfafb..08dc2ebbe 100644
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -1965,6 +1965,10 @@ static __latent_entropy struct task_struct *copy_process(
+ #endif
+ 
+ 	p->default_timer_slack_ns = current->timer_slack_ns;
++#ifdef CONFIG_BINDER_OPT
++	p->binder_inherit_boost = 0;
++	p->binder_inherit_prefer_idle = 0;
++#endif
+ 
+ #ifdef CONFIG_PSI
+ 	p->psi_flags = 0;
+diff --git a/kernel/sched/tune.c b/kernel/sched/tune.c
+index 2f6e4cbb0..361b0d952 100644
+--- a/kernel/sched/tune.c
++++ b/kernel/sched/tune.c
+@@ -551,6 +551,10 @@ int schedtune_task_boost(struct task_struct *p)
+ 	rcu_read_lock();
+ 	st = task_schedtune(p);
+ 	task_boost = st->boost;
++#ifdef CONFIG_BINDER_OPT
++	if (p->binder_inherit_boost > task_boost)
++		task_boost = p->binder_inherit_boost;
++#endif
+ 	rcu_read_unlock();
+ 
+ 	return task_boost;
+@@ -568,6 +572,10 @@ int schedtune_prefer_idle(struct task_struct *p)
+ 	rcu_read_lock();
+ 	st = task_schedtune(p);
+ 	prefer_idle = st->prefer_idle;
++#ifdef CONFIG_BINDER_OPT
++	if (p->binder_inherit_prefer_idle)
++		prefer_idle = 1;
++#endif
+ 	rcu_read_unlock();
+ 
+ 	return prefer_idle;
+-- 
+2.47.3
+

@@ -1,0 +1,88 @@
+From d898e0f482819e6d1e714fee8305537b55022e49 Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 13:25:40 +0800
+Subject: [PATCH 28/43] erofs: Support inline symlinks spanning metadata page
+ boundary
+
+---
+ fs/erofs/inode.c | 47 +++++++++++++++++++++++++++++++++++------------
+ 1 file changed, 35 insertions(+), 12 deletions(-)
+
+diff --git a/fs/erofs/inode.c b/fs/erofs/inode.c
+index 5f9c6fb79..39340ae93 100644
+--- a/fs/erofs/inode.c
++++ b/fs/erofs/inode.c
+@@ -194,9 +194,11 @@ static struct page *erofs_read_inode(struct inode *inode,
+ }
+ 
+ static int erofs_fill_symlink(struct inode *inode, void *data,
+-			      unsigned int m_pofs)
++			      unsigned int m_pofs, erofs_blk_t blkaddr)
+ {
+ 	struct erofs_inode *vi = EROFS_I(inode);
++	struct super_block *sb = inode->i_sb;
++	unsigned int rem, dst_off = 0;
+ 	char *lnk;
+ 
+ 	/* if it cannot be handled with fast symlink scheme */
+@@ -211,17 +213,38 @@ static int erofs_fill_symlink(struct inode *inode, void *data,
+ 		return -ENOMEM;
+ 
+ 	m_pofs += vi->xattr_isize;
+-	/* inline symlink data shouldn't cross page boundary as well */
+-	if (m_pofs + inode->i_size > PAGE_SIZE) {
+-		kfree(lnk);
+-		erofs_err(inode->i_sb,
+-			  "inline data cross block boundary @ nid %llu",
+-			  vi->nid);
+-		DBG_BUGON(1);
+-		return -EFSCORRUPTED;
++	rem = inode->i_size;
++	if (m_pofs + rem <= PAGE_SIZE) {
++		memcpy(lnk, data + m_pofs, rem);
++	} else {
++		/* Handle HyperOS 4 mkfs.erofs inline symlinks spanning metadata blocks */
++		while (rem > 0) {
++			unsigned int blk_off = m_pofs >> PAGE_SHIFT;
++			unsigned int pg_off = m_pofs & (PAGE_SIZE - 1);
++			unsigned int chunk = min_t(unsigned int, rem, PAGE_SIZE - pg_off);
++			struct page *mpage = NULL;
++			const char *src;
++
++			if (blk_off == 0) {
++				src = (const char *)data + pg_off;
++			} else {
++				mpage = erofs_get_meta_page(sb, blkaddr + blk_off);
++				if (IS_ERR(mpage)) {
++					kfree(lnk);
++					return PTR_ERR(mpage);
++				}
++				src = (const char *)page_address(mpage) + pg_off;
++			}
++			memcpy(lnk + dst_off, src, chunk);
++			if (mpage) {
++				unlock_page(mpage);
++				put_page(mpage);
++			}
++			dst_off += chunk;
++			m_pofs += chunk;
++			rem -= chunk;
++		}
+ 	}
+-
+-	memcpy(lnk, data + m_pofs, inode->i_size);
+ 	lnk[inode->i_size] = '\0';
+ 
+ 	inode->i_link = lnk;
+@@ -254,7 +277,7 @@ static int erofs_fill_inode(struct inode *inode, int isdir)
+ 		inode->i_fop = &erofs_dir_fops;
+ 		break;
+ 	case S_IFLNK:
+-		err = erofs_fill_symlink(inode, page_address(page), ofs);
++		err = erofs_fill_symlink(inode, page_address(page), ofs, page->index);
+ 		if (err)
+ 			goto out_unlock;
+ 		inode_nohighmem(inode);
+-- 
+2.47.3
+

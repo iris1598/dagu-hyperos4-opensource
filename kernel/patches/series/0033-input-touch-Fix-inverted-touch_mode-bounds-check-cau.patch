@@ -1,0 +1,58 @@
+From 7e13583bbed4a3b688b3a5d780981bf165a7ccdf Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 13:58:32 +0800
+Subject: [PATCH 33/43] input: touch: Fix inverted touch_mode bounds check (&&
+ -> ||) causing OOB .bss write
+
+---
+ drivers/input/touchscreen/hxchipset/himax_common.c | 6 ++++--
+ drivers/input/touchscreen/nt36523/nt36xxx.c        | 2 +-
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/input/touchscreen/hxchipset/himax_common.c b/drivers/input/touchscreen/hxchipset/himax_common.c
+index cbae4c3a7..a099fe860 100644
+--- a/drivers/input/touchscreen/hxchipset/himax_common.c
++++ b/drivers/input/touchscreen/hxchipset/himax_common.c
+@@ -3368,7 +3368,7 @@ static void himax_get_lockdown_info(struct work_struct *work)
+ 
+ static int himax_set_cur_value(int himax_mode, int himax_value)
+ {
+-	if (himax_mode >= Touch_Mode_NUM && himax_mode < 0) {
++	if (himax_mode >= Touch_Mode_NUM || himax_mode < 0) {
+ 		E("%s, himax mode is error:%d", __func__, himax_mode);
+ 		return -EINVAL;
+ 	}
+@@ -3378,6 +3378,8 @@ static int himax_set_cur_value(int himax_mode, int himax_value)
+ 		himax_value;
+ 
+ 	if (himax_mode == Touch_Expert_Mode) {
++		if (himax_value < 1 || himax_value > 3)
++			return -EINVAL;
+ 		I("This is Expert Mode, mode is %d", himax_value);
+ 		xiaomi_touch_interfaces
+ 			.touch_mode[Touch_UP_THRESHOLD][SET_CUR_VALUE] =
+@@ -3575,7 +3577,7 @@ static int himax_get_mode_value(int mode, int value_type)
+ {
+ 	int value = -1;
+ 
+-	if (mode < Touch_Mode_NUM && mode >= 0)
++	if (mode < Touch_Mode_NUM && mode >= 0 && value_type >= 0 && value_type < VALUE_TYPE_SIZE)
+ 		value = xiaomi_touch_interfaces.touch_mode[mode][value_type];
+ 	else
+ 		E("%s, don't support\n", __func__);
+diff --git a/drivers/input/touchscreen/nt36523/nt36xxx.c b/drivers/input/touchscreen/nt36523/nt36xxx.c
+index 1d3962c16..1c5591af3 100644
+--- a/drivers/input/touchscreen/nt36523/nt36xxx.c
++++ b/drivers/input/touchscreen/nt36523/nt36xxx.c
+@@ -2398,7 +2398,7 @@ static void nvt_set_gesture_mode(void)
+ 
+ static int nvt_set_cur_value(int nvt_mode, int nvt_value)
+ {
+-	if (nvt_mode >= Touch_Mode_NUM && nvt_mode < 0) {
++	if (nvt_mode >= Touch_Mode_NUM || nvt_mode < 0) {
+ 		NVT_ERR("%s, nvt mode is error:%d", __func__, nvt_mode);
+ 		return -EINVAL;
+ 	}
+-- 
+2.47.3
+

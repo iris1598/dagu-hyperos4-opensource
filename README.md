@@ -13,7 +13,7 @@
 | **目标硬件** | Xiaomi Pad 5 Pro 12.4 (`dagu`, `22081281AC`, SM8250 / `kona`, 1600×2560 120Hz LCD) |
 | **移植底包 / 源包** | Base: `dagu` `OS2.0.10.0.ULZCNXM` (VNDK 30 / FCM 5) · Port: `sheng` `OS4.0.4.0.XNXCNXM` (Android 17 / SDK 37) |
 | **29 个纯 C Bionic AIDL 桥接** | 在 `vendor`（VNDK 30）上以纯 C + `libbinder_ndk.so` + `libhidlbase.so` 零 glibc 依赖实现 29 个 AIDL HAL 桥接/原生服务（涵盖 Thermal V3、Power、Health、Boot、Memtrack、Dumpstate、DisplayFeature、DisplayConfig、MiHwcExtension、Dolby DMS、MiCharge、TouchFeature、KeyboardNanoApp、Perf2、UniPerf、MiSys、MiDevAuth、MtdService、TidaService、Mlipay、Mfidoca、Soter、SLA、QccVndHal、ServiceTracker、SensorsCalibrate、CitSensor、Blackbox、QtiAlarm），已通过全量反编译 ABI 审计 |
-| **Linux 4.19.325 A17 内核** | 基于 `LineageOS/android_kernel_xiaomi_sm8250` (`lineage-24.0`, `e581642becc4`) 定制 14 个提交：Android 17 BPF/netd/uprobestats/miuitcptracker 版本伪装、HyperOS 4 MILLET (netlink 29+31) / `kshrink_slabd` / `ntsync` / `MI_RECLAIM` / `SF_BINDER` 回溯、二代灵感触控笔驱动修复、小米显示/背光 sysfs 节点恢复、`qca6390` 配置路径兼容、移除非 `dagu` 手机外设（对齐原厂）；另提供 **KernelSU-Next** 非 KPROBES 手动 Hook 补丁 |
+| **Linux 4.19.325 A17 内核** | 基于 `LineageOS/android_kernel_xiaomi_sm8250` (`lineage-24.0`, `e581642becc4`) 定制 44 个提交（`0001~0044`）：Android 17 BPF/netd/uprobestats/miuitcptracker 版本伪装与 5 个现代 syscall（`pidfd_getfd`/`faccessat2`/`process_madvise`/`process_mrelease`/`futex_waitv`）、HyperOS 4 MILLET (29+31) / `MI_BINDER_PRIO` / `BINDER_OPT` / `cma_balance` / `kshrink_slabd` / `ntsync` / `MI_RECLAIM` / `SF_BINDER`、Clang ThinLTO（`< 58 MiB`）+ ARM64 CNP / NEON LZ4 / 统一汇编内存库、Linux 6.1 Zstd + `ZRAM_MULTI_COMP`（`page-cluster=0`）、`SPECULATIVE_PAGE_FAULT` 无锁缺页、`RCU_BOOST`、`BLK_WBT=n`、`BBR+FQ` 及二代笔/显示/触摸越界等 7 项驱动修复；另提供 **KernelSU-Next** 非 KPROBES 手动 Hook 补丁 |
 | **已验证主力功能** | SELinux `Enforcing`、人脸解锁、二代灵感触控笔（已对齐 `1600,2560,12.4` 分辨率参数）、磁吸键盘在线验签（已关闭 `support_keyboard_mute_light` 修复倾角误亮大写锁灯）、67W USB-PD 快充与拔电秒断充、硬件 HDR10 + Dolby Vision 播放、原生 Android 17 `ThermalHAL V3`、SM8250 专属 `MiuiBooster` 频点/DDR 表、修补版 `MiuiCamera`、11-bit `2047` 亮度曲线、双 Wi-Fi 加速、通讯共享、完整 MSLG PC 级应用引擎（WPS PC / CAJViewer PC / 中望 CAD PC） |
 
 ---
@@ -33,7 +33,7 @@
 │   └── README.md
 ├── kernel/                       # Linux 4.19.325 Android 17 / HyperOS 4 内核补丁与配置
 │   ├── patches/
-│   │   ├── series/               #   0001~0014 逐提交 git format-patch
+│   │   ├── series/               #   0001~0044 逐提交 git format-patch
 │   │   ├── dagu_4.19.325_a17_combined.patch
 │   │   └── dagu_4.19.325_ksu_next_hooks.patch
 │   ├── configs/                  #   标准版与 KernelSU-Next 版完整 .config

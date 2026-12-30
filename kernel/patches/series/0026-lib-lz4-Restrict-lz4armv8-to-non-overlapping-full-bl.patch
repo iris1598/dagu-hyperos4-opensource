@@ -1,0 +1,44 @@
+From 830c9cc92a60309bc0906f78746d6da56d0c4a9b Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 12:36:22 +0800
+Subject: [PATCH 26/43] lib/lz4: Restrict lz4armv8 to non-overlapping
+ full-block decompression
+
+---
+ lib/lz4/lz4_decompress.c | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/lib/lz4/lz4_decompress.c b/lib/lz4/lz4_decompress.c
+index 455845832..5f60e39e5 100644
+--- a/lib/lz4/lz4_decompress.c
++++ b/lib/lz4/lz4_decompress.c
+@@ -122,14 +122,23 @@ static FORCE_INLINE int LZ4_decompress_generic(
+ 		return -1;
+ 
+ #ifdef __ARCH_HAS_LZ4_ACCELERATOR
+-	if (endOnInput == endOnInputSize && dict == noDict &&
++	/*
++	 * Restrict NEON lz4armv8 acceleration to non-overlapping full-block
++	 * decodes without prefix: lz4armv8.S writes 16-64 bytes ahead with
++	 * SIMD stores and Done1 mutates src when dip=true, which corrupts
++	 * tight EROFS in-place decompression buffers.
++	 */
++	if (endOnInput == endOnInputSize &&
++	    partialDecoding == decode_full_block &&
++	    dict == noDict &&
++	    lowPrefix == op &&
+ 	    outputSize > LZ4_FAST_MARGIN && srcSize > LZ4_FAST_MARGIN &&
++	    (ip >= oend || iend <= op) &&
+ 	    lz4_decompress_accel_enable()) {
+-		bool dip = (ip >= op && iend <= oend);
+ 		ssize_t asm_ret = lz4_decompress_asm(&op, (BYTE *)lowPrefix,
+ 						     oend - LZ4_FAST_MARGIN,
+ 						     &ip, iend - LZ4_FAST_MARGIN,
+-						     dip);
++						     false);
+ 		if (asm_ret < 0)
+ 			goto _output_error;
+ 	}
+-- 
+2.47.3
+

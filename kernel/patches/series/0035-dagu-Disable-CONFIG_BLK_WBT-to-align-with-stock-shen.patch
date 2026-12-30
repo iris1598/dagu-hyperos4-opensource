@@ -1,0 +1,24 @@
+From c7e4015cfc28645d76f438985cf0f318b421f23b Mon Sep 17 00:00:00 2001
+From: dagu-opt-builder <builder@local>
+Date: Wed, 30 Dec 2026 15:17:40 +0800
+Subject: [PATCH 35/43] dagu: Disable CONFIG_BLK_WBT to align with stock sheng
+ OS4 and dagu OS2 on UFS
+
+---
+ arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+index 21f4d2f35..45e368db7 100644
+--- a/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
++++ b/arch/arm64/configs/vendor/xiaomi/dagu-a17-hyperos.config
+@@ -149,3 +149,6 @@ CONFIG_ZRAM_MULTI_COMP=y
+ # CONFIG_LTO_NONE is not set
+ CONFIG_LTO_CLANG=y
+ CONFIG_THINLTO=y
++
++# Task V2.1: Align with stock sheng OS4 & dagu OS2 - disable BLK_WBT on UFS 3.1
++# CONFIG_BLK_WBT is not set
+-- 
+2.47.3
+
